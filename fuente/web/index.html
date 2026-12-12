@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1c3d8c">
+<meta name="app-version" content="__VERSION__">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Sistema Escolar</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icono-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<noscript>Este sistema necesita JavaScript activado.</noscript>
+<div id="login" class="hidden"><div class="box" id="loginBox"></div></div>
+
+<div id="app" class="hidden">
+  <aside id="side">
+    <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/></svg></div>
+      <div><div class="t1" id="sideName">Centro Escolar</div><div class="t2">Gestión administrativa y contable</div></div></div>
+    <nav id="nav" aria-label="Menú principal"></nav>
+    <div class="foot" id="sideFoot"></div>
+  </aside>
+  <div id="main">
+    <header id="top">
+      <button class="btn sm" id="menuBtn" aria-label="Abrir menú">☰</button>
+      <h1 id="vTitle">Inicio</h1>
+      <select class="i" id="yearSel" title="Año fiscal de trabajo" aria-label="Año fiscal" style="width:auto;padding:5px 8px"></select>
+      <div id="sync" role="status"><i></i><span>—</span></div>
+      <div class="userBox"><div class="avatar" id="uAv">?</div><div class="unm"><div class="b" id="uName">—</div><div class="small muted" id="uRole">—</div></div>
+        <button class="btn sm ghost" id="logoutBtn" title="Cerrar sesión">Salir</button></div>
+    </header>
+    <div id="banner" class="hidden" role="status"></div>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
