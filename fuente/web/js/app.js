@@ -17,6 +17,11 @@ import './vistas-horario.js';
 import './vistas-aulas.js';
 import './vistas-suplencias.js';
 import './vistas-comisiones.js';
+import './vistas-calendario.js';
+import './vistas-entregas.js';
+import './vistas-estadisticas.js';
+import './vistas-calculadoras.js';
+import './vistas-reportes.js';
 
 for (const k of Object.keys(MODULOS)) defMod(MODULOS[k]);
 
@@ -36,7 +41,7 @@ const app = {
 let limpieza = null;
 
 // ---------------------------------------------------------------- acceso
-const ORDEN = ['Principal', 'Personal', 'Académico', 'Agenda', 'Catálogos', 'Administración', 'Cuenta'];
+const ORDEN = ['Principal', 'Personal', 'Académico', 'Agenda', 'Análisis', 'Catálogos', 'Administración', 'Cuenta'];
 const urlCorta = (u) => (u.length > 46 ? u.slice(0, 30) + '…' + u.slice(-12) : u);
 
 function cajaAcceso(html) {

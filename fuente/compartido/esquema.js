@@ -11,6 +11,7 @@
 // ui:     { seccion, icono, columnas } solo describe cómo se muestra; el servidor lo ignora.
 // Reglas de negocio (saldos, choques de horario, etc.) viven en reglas-*.js y las aplica el servidor al guardar.
 import { TURNOS, PARTIDAS, TIPOS_ASISTENCIA, NOMBRAMIENTOS, EXP_NIVELES } from './reglas-personal.js';
+import { TIPOS_EVENTO, DESTINOS, ESTADOS_ENTREGA, IMPORTANCIA } from './reglas-agenda.js';
 import { GRADOS, TIPOS_AULA, TIPOS_BLOQUE, TIPOS_COMITE, CARGOS_COMITE, MOTIVOS_SUPLENCIA } from './reglas-academico.js';
 
 export const TODOS = '*';
@@ -354,6 +355,73 @@ export const MODULOS = {
     ],
     permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
     ui: { columnas: ['docente', 'turno', 'dia', 'lugar', 'inicio', 'fin'] },
+  },
+
+  // ---------------- agenda: eventos, entregas y avisos ----------------
+  eventos: {
+    clave: 'eventos', titulo: 'Eventos del calendario', singular: 'Evento', ambito: 'a', etiqueta: ['fecha', 'titulo'],
+    campos: [
+      { k: 'titulo', et: 'Título', t: 'texto', req: true, max: 120 },
+      { k: 'tipo', et: 'Tipo', t: 'lista', op: TIPOS_EVENTO, def: 'Actividad', req: true },
+      { k: 'fecha', et: 'Fecha (o primer día)', t: 'fecha', req: true },
+      { k: 'hasta', et: 'Hasta (si dura varios días)', t: 'fecha' },
+      { k: 'inicio', et: 'Hora de inicio', t: 'hora' },
+      { k: 'fin', et: 'Hora de fin', t: 'hora' },
+      { k: 'turno', et: 'Turno', t: 'lista', op: DESTINOS, def: 'Todos', req: true },
+      { k: 'lugar', et: 'Lugar', t: 'texto', max: 100 },
+      { k: 'descripcion', et: 'Descripción', t: 'textoLargo', max: 500 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: REGISTRA },
+    ui: { columnas: ['fecha', 'titulo', 'tipo', 'turno'] },
+  },
+  entregas: {
+    clave: 'entregas', titulo: 'Entregas de documentos', singular: 'Entrega', ambito: 'a', etiqueta: 'nombre', protegido: true,
+    campos: [
+      { k: 'nombre', et: 'Documento que se entrega', t: 'texto', req: true, max: 120 },
+      { k: 'descripcion', et: 'Detalle o indicaciones', t: 'textoLargo', max: 500 },
+      { k: 'fecha_limite', et: 'Fecha límite', t: 'fecha', req: true },
+      { k: 'destino', et: 'Quiénes entregan', t: 'lista', op: DESTINOS, def: 'Todos', req: true },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Abierta', 'Cerrada'], def: 'Abierta', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['nombre', 'fecha_limite', 'destino', 'estado'] },
+  },
+  entregas_estado: {
+    clave: 'entregas_estado', titulo: 'Estado de entregas por docente', singular: 'Estado de entrega', ambito: 'a', etiqueta: ['entrega', 'docente'],
+    unicos: [['entrega', 'docente']],
+    campos: [
+      { k: 'entrega', et: 'Entrega', t: 'ref', ref: 'entregas', req: true },
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ESTADOS_ENTREGA, def: 'Pendiente', req: true },
+      { k: 'fecha_entrega', et: 'Fecha de entrega', t: 'fecha' },
+      { k: 'obs', et: 'Observación', t: 'texto', max: 200 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: ADM },
+    ui: { columnas: ['entrega', 'docente', 'estado', 'fecha_entrega'] },
+  },
+  avisos: {
+    clave: 'avisos', titulo: 'Avisos y circulares', singular: 'Aviso', ambito: 'a', etiqueta: 'titulo', protegido: true,
+    campos: [
+      { k: 'titulo', et: 'Título', t: 'texto', req: true, max: 120 },
+      { k: 'mensaje', et: 'Mensaje', t: 'textoLargo', req: true, max: 1500 },
+      { k: 'fecha_inicio', et: 'Se publica el', t: 'fecha', req: true },
+      { k: 'fecha_fin', et: 'Vigente hasta (opcional)', t: 'fecha' },
+      { k: 'destino', et: 'Dirigido a', t: 'lista', op: DESTINOS, def: 'Todos', req: true },
+      { k: 'importancia', et: 'Importancia', t: 'lista', op: IMPORTANCIA, def: 'Normal', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['fecha_inicio', 'titulo', 'destino', 'importancia'] },
+  },
+  avisos_leidos: {
+    clave: 'avisos_leidos', titulo: 'Enterados de avisos', singular: 'Enterado', ambito: 'a', etiqueta: ['aviso', 'docente'],
+    unicos: [['aviso', 'docente']],
+    campos: [
+      { k: 'aviso', et: 'Aviso', t: 'ref', ref: 'avisos', req: true },
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'fecha', et: 'Fecha en que se enteró', t: 'fecha', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: REGISTRA },
+    ui: { columnas: ['aviso', 'docente', 'fecha'] },
   },
 
   // Módulos que solo toca el servidor: nunca viajan por la sincronización.

@@ -4,6 +4,8 @@ Proyecto virtual de Administración de Empresas: sistema digital de gestión adm
 
 **Estado: fase 1 (cimientos).** Funcionan: acceso por usuario y rol (Director, Contador, Tesorero, Digitador, Consulta), bitácora, trabajo sin conexión con cola y sincronización, esquema de datos con montos en centavos, respaldos y despliegue automático. Los módulos de negocio llegan por fases (ver `arquitectura-sistema-escolar.md` del proyecto). Hoy incluye tres catálogos de ejemplo del motor: proveedores, rubros y períodos contables.
 
+**Módulo de personal docente** (permisos, llegadas tardías, expedientes, carga académica, horarios, aulas, suplencias, comisiones, calendario, entregas, avisos, estadísticas, calculadoras y reportes en PDF y Excel): guía de uso en [`docs/manual-personal.md`](docs/manual-personal.md).
+
 - Instalar y publicar (en español, sin programar): [`docs/guia-instalacion.md`](docs/guia-instalacion.md)
 - Cómo está construido: [`docs/arquitectura.md`](docs/arquitectura.md)
 

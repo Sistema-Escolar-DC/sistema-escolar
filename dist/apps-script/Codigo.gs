@@ -913,6 +913,157 @@ function candidatosSuplente({ fecha, clase, docentes, plazas, clases, carga, blo
   }).filter((x) => x.enTurno || x.libre).sort((a, b) => (b.libre - a.libre) || (b.mismoTurno - a.mismoTurno) || (a.hechasMes - b.hechasMes) || a.docente.nombre.localeCompare(b.docente.nombre, 'es'));
 }
 
+// ===== compartido/reglas-agenda.js =====
+// Calendario, entregas y avisos. Funciones puras: el servidor las exige y la web las usa para pintar.
+
+
+
+const TIPOS_EVENTO = ['Reunión', 'Actividad', 'Evaluación', 'Capacitación', 'Acto cívico', 'Entrega de notas', 'Otro'];
+const DESTINOS = ['Todos', ...TURNOS];
+const ESTADOS_ENTREGA = ['Pendiente', 'Entregado', 'Tarde', 'No aplica'];
+const IMPORTANCIA = ['Normal', 'Urgente'];
+
+const vivasAg = (l) => (l || []).filter((x) => !x._del);
+const porIdAg = (l, id) => vivasAg(l).find((x) => x._id === id) || null;
+
+// ---------------------------------------------------------------- eventos
+function reglasEvento({ fila, anio }) {
+  const errores = [];
+  if (fila.fecha && anio && Number(fila.fecha.slice(0, 4)) !== anio) errores.push('La fecha es de otro año; cambie el año de trabajo.');
+  if (fila.hasta) {
+    if (fila.hasta < fila.fecha) errores.push('La fecha final es anterior a la inicial.');
+    else if (diasEntre(fila.fecha, fila.hasta) > 60) errores.push('Un evento no puede durar más de 60 días.');
+    if (anio && Number(fila.hasta.slice(0, 4)) !== anio) errores.push('La fecha final es de otro año.');
+  }
+  const a = horaAMin(fila.inicio), z = horaAMin(fila.fin);
+  if (fila.fin && !fila.inicio) errores.push('Indique la hora de inicio.');
+  if (a !== null && z !== null && z <= a) errores.push('La hora final debe ser posterior a la inicial.');
+  return { errores, avisos: [] };
+}
+
+// ---------------------------------------------------------------- entregas
+// El estado «Entregado» pasa solo a «Tarde» si la fecha de entrega supera el límite.
+function reglasEntregaEstado({ fila, entrega, docentes }) {
+  const errores = [], derivados = { estado: fila.estado };
+  if (!entrega) errores.push('La entrega no existe.');
+  const d = porIdAg(docentes, fila.docente);
+  if (!d) errores.push('El docente no existe.');
+  if (fila.estado === 'Entregado' || fila.estado === 'Tarde') {
+    if (!fila.fecha_entrega) errores.push('Indique la fecha en que entregó.');
+    else if (entrega) derivados.estado = fila.fecha_entrega > entrega.fecha_limite ? 'Tarde' : 'Entregado';
+  } else if (fila.fecha_entrega) derivados.fecha_entrega = '';
+  return { errores, avisos: [], derivados };
+}
+
+function reglasAviso({ fila, anio }) {
+  const errores = [];
+  if (fila.fecha_fin && fila.fecha_fin < fila.fecha_inicio) errores.push('La fecha final es anterior a la inicial.');
+  if (fila.fecha_inicio && anio && Number(fila.fecha_inicio.slice(0, 4)) !== anio) errores.push('La fecha de inicio es de otro año.');
+  return { errores, avisos: [] };
+}
+
+// Docentes a quienes les toca una entrega (según el turno destinatario).
+function destinatarios({ destino, docentes, plazas }) {
+  return vivasAg(docentes).filter((d) => d.estado !== 'Inactivo' && (destino === 'Todos' || !destino || vivasAg(plazas).some((p) => p.docente === d._id && p.estado !== 'Inactiva' && p.turno === destino)));
+}
+
+// Avance de una entrega: { total, entregadas, tarde, pendientes, noAplica, vencida, dias }
+function avanceEntrega({ entrega, estados, docentes, plazas, hoy }) {
+  const dest = destinatarios({ destino: entrega.destino, docentes, plazas });
+  const mios = vivasAg(estados).filter((e) => e.entrega === entrega._id);
+  let ent = 0, tarde = 0, na = 0;
+  const pend = [];
+  for (const d of dest) {
+    const e = mios.find((x) => x.docente === d._id);
+    if (!e || e.estado === 'Pendiente') pend.push(d);
+    else if (e.estado === 'Entregado') ent++;
+    else if (e.estado === 'Tarde') tarde++;
+    else na++;
+  }
+  const dias = diasEntre(hoy, entrega.fecha_limite);
+  return { total: dest.length - na, entregadas: ent, tarde, pendientes: pend, noAplica: na, vencida: dias < 0 && entrega.estado !== 'Cerrada' && pend.length > 0, dias };
+}
+
+// ---------------------------------------------------------------- avisos
+const avisoVigente = (a, hoy) => a.fecha_inicio <= hoy && (!a.fecha_fin || a.fecha_fin >= hoy);
+
+// ---------------------------------------------------------------- calendario
+// Devuelve { 'AAAA-MM-DD': [{ tipo, texto, nivel, id }] } con todo lo que pasa en el mes.
+// tipo: feriado | evento | entrega | permiso | cumple | aviso. Los permisos y cumpleaños solo se incluyen si se pasan los datos.
+function itemsDelMes({ anio, mes, feriados, eventos, entregas, permisos, docentes, expedientes, avisos, estados, plazas, hoy }) {
+  const d0 = anio + '-' + String(mes).padStart(2, '0') + '-01', d1 = finDeMes(anio, mes);
+  const out = {};
+  const add = (f, o) => { (out[f] = out[f] || []).push(o); };
+  for (const f of vivasAg(feriados)) if (f.fecha >= d0 && f.fecha <= d1) add(f.fecha, { tipo: 'feriado', texto: f.descripcion, nivel: 'warn', id: f._id });
+  for (const e of vivasAg(eventos)) {
+    const fin = e.hasta || e.fecha;
+    if (fin < d0 || e.fecha > d1) continue;
+    for (let f = e.fecha < d0 ? d0 : e.fecha; f <= fin && f <= d1; f = sumarDias(f, 1)) add(f, { tipo: 'evento', texto: (e.inicio ? e.inicio + ' ' : '') + e.titulo, nivel: e.tipo === 'Evaluación' ? 'bad' : 'info', id: e._id, turno: e.turno });
+  }
+  for (const en of vivasAg(entregas)) {
+    if (en.fecha_limite < d0 || en.fecha_limite > d1) continue;
+    const av = estados && docentes ? avanceEntrega({ entrega: en, estados, docentes, plazas, hoy: hoy || d0 }) : null;
+    add(en.fecha_limite, { tipo: 'entrega', texto: 'Entrega: ' + en.nombre + (av ? ' (' + av.pendientes.length + ' pendientes)' : ''), nivel: av && av.pendientes.length && en.estado !== 'Cerrada' ? 'warn' : 'ok', id: en._id });
+  }
+  for (const p of vivasAg(permisos)) {
+    if (p.fin < d0 || p.inicio > d1) continue;
+    const nom = (porIdAg(docentes, p.docente) || {}).nombre || '?';
+    for (let f = p.inicio < d0 ? d0 : p.inicio; f <= p.fin && f <= d1; f = sumarDias(f, 1)) { const w = diaSemana(f); if (w >= 1 && w <= 5) add(f, { tipo: 'permiso', texto: nom, nivel: 'muted', id: p._id }); }
+  }
+  for (const e of vivasAg(expedientes)) {
+    if (!e.nacimiento) continue;
+    const md = e.nacimiento.slice(5, 7);
+    if (Number(md) !== mes) continue;
+    const dia = e.nacimiento.slice(8, 10);
+    const f = anio + '-' + md + '-' + (md === '02' && dia === '29' && !((anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0) ? '28' : dia);
+    add(f, { tipo: 'cumple', texto: 'Cumpleaños: ' + ((porIdAg(docentes, e.docente) || {}).nombre || '?'), nivel: 'ok', id: e._id });
+  }
+  for (const a of vivasAg(avisos)) {
+    if (a.fecha_inicio >= d0 && a.fecha_inicio <= d1) add(a.fecha_inicio, { tipo: 'aviso', texto: 'Aviso: ' + a.titulo, nivel: a.importancia === 'Urgente' ? 'bad' : 'info', id: a._id });
+  }
+  return out;
+}
+
+// Lo que viene en los próximos `dias` días, ordenado (para el inicio).
+function proximos({ hoy, dias, feriados, eventos, entregas, estados, docentes, plazas, expedientes }) {
+  const out = [];
+  const fin = sumarDias(hoy, dias);
+  for (const f of vivasAg(feriados)) if (f.fecha >= hoy && f.fecha <= fin) out.push({ fecha: f.fecha, tipo: 'feriado', texto: f.descripcion });
+  for (const e of vivasAg(eventos)) { const f = e.hasta && e.fecha < hoy && e.hasta >= hoy ? hoy : e.fecha; if (f >= hoy && f <= fin) out.push({ fecha: f, tipo: 'evento', texto: (e.inicio ? e.inicio + ' ' : '') + e.titulo }); }
+  for (const en of vivasAg(entregas)) {
+    if (en.estado === 'Cerrada' || en.fecha_limite < hoy || en.fecha_limite > fin) continue;
+    const av = avanceEntrega({ entrega: en, estados, docentes, plazas, hoy });
+    if (av.pendientes.length) out.push({ fecha: en.fecha_limite, tipo: 'entrega', texto: en.nombre + ': ' + av.pendientes.length + ' sin entregar' });
+  }
+  for (const e of vivasAg(expedientes)) { const c = proximoCumple(e.nacimiento, hoy); if (c && c.dias <= dias) out.push({ fecha: c.fecha, tipo: 'cumple', texto: 'Cumpleaños de ' + ((porIdAg(docentes, e.docente) || {}).nombre || '?') }); }
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.tipo.localeCompare(b.tipo));
+}
+
+// ---------------------------------------------------------------- exportar a .ics (Google Calendar, Outlook, teléfono)
+const icsTxt = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsFecha = (f) => f.replace(/-/g, '');
+function crearIcs({ nombre, eventos, feriados, entregas }) {
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sistema escolar//Agenda//ES', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + icsTxt(nombre || 'Agenda escolar')];
+  const dia = (uid, ini, fin, titulo, desc) => {
+    L.push('BEGIN:VEVENT', 'UID:' + uid + '@sistema-escolar', 'DTSTAMP:20000101T000000Z', 'DTSTART;VALUE=DATE:' + icsFecha(ini), 'DTEND;VALUE=DATE:' + icsFecha(sumarDias(fin, 1)), 'SUMMARY:' + icsTxt(titulo));
+    if (desc) L.push('DESCRIPTION:' + icsTxt(desc));
+    L.push('END:VEVENT');
+  };
+  for (const e of vivasAg(eventos)) {
+    if (e.inicio) {
+      const fin = e.fin || e.inicio;
+      L.push('BEGIN:VEVENT', 'UID:' + e._id + '@sistema-escolar', 'DTSTAMP:20000101T000000Z', 'DTSTART:' + icsFecha(e.fecha) + 'T' + e.inicio.replace(':', '') + '00', 'DTEND:' + icsFecha(e.hasta || e.fecha) + 'T' + fin.replace(':', '') + '00', 'SUMMARY:' + icsTxt(e.titulo));
+      if (e.lugar) L.push('LOCATION:' + icsTxt(e.lugar));
+      if (e.descripcion) L.push('DESCRIPTION:' + icsTxt(e.descripcion));
+      L.push('END:VEVENT');
+    } else dia(e._id, e.fecha, e.hasta || e.fecha, e.titulo, e.descripcion);
+  }
+  for (const f of vivasAg(feriados)) dia('fer' + f._id, f.fecha, f.fecha, f.descripcion);
+  for (const en of vivasAg(entregas)) dia('ent' + en._id, en.fecha_limite, en.fecha_limite, 'Entrega: ' + en.nombre, en.descripcion);
+  L.push('END:VCALENDAR');
+  return L.join('\r\n') + '\r\n';
+}
+
 // ===== compartido/esquema.js =====
 // Esquema declarativo de datos. Una sola definición alimenta el servidor (validación,
 // permisos, hojas de cálculo) y el navegador (listas, formularios, menú).
@@ -926,6 +1077,7 @@ function candidatosSuplente({ fecha, clase, docentes, plazas, clases, carga, blo
 // protegido: true → no se puede eliminar un registro que otro módulo todavía usa (el servidor lo revisa en todos los años).
 // ui:     { seccion, icono, columnas } solo describe cómo se muestra; el servidor lo ignora.
 // Reglas de negocio (saldos, choques de horario, etc.) viven en reglas-*.js y las aplica el servidor al guardar.
+
 
 
 
@@ -1272,6 +1424,73 @@ const MODULOS = {
     ui: { columnas: ['docente', 'turno', 'dia', 'lugar', 'inicio', 'fin'] },
   },
 
+  // ---------------- agenda: eventos, entregas y avisos ----------------
+  eventos: {
+    clave: 'eventos', titulo: 'Eventos del calendario', singular: 'Evento', ambito: 'a', etiqueta: ['fecha', 'titulo'],
+    campos: [
+      { k: 'titulo', et: 'Título', t: 'texto', req: true, max: 120 },
+      { k: 'tipo', et: 'Tipo', t: 'lista', op: TIPOS_EVENTO, def: 'Actividad', req: true },
+      { k: 'fecha', et: 'Fecha (o primer día)', t: 'fecha', req: true },
+      { k: 'hasta', et: 'Hasta (si dura varios días)', t: 'fecha' },
+      { k: 'inicio', et: 'Hora de inicio', t: 'hora' },
+      { k: 'fin', et: 'Hora de fin', t: 'hora' },
+      { k: 'turno', et: 'Turno', t: 'lista', op: DESTINOS, def: 'Todos', req: true },
+      { k: 'lugar', et: 'Lugar', t: 'texto', max: 100 },
+      { k: 'descripcion', et: 'Descripción', t: 'textoLargo', max: 500 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: REGISTRA },
+    ui: { columnas: ['fecha', 'titulo', 'tipo', 'turno'] },
+  },
+  entregas: {
+    clave: 'entregas', titulo: 'Entregas de documentos', singular: 'Entrega', ambito: 'a', etiqueta: 'nombre', protegido: true,
+    campos: [
+      { k: 'nombre', et: 'Documento que se entrega', t: 'texto', req: true, max: 120 },
+      { k: 'descripcion', et: 'Detalle o indicaciones', t: 'textoLargo', max: 500 },
+      { k: 'fecha_limite', et: 'Fecha límite', t: 'fecha', req: true },
+      { k: 'destino', et: 'Quiénes entregan', t: 'lista', op: DESTINOS, def: 'Todos', req: true },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Abierta', 'Cerrada'], def: 'Abierta', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['nombre', 'fecha_limite', 'destino', 'estado'] },
+  },
+  entregas_estado: {
+    clave: 'entregas_estado', titulo: 'Estado de entregas por docente', singular: 'Estado de entrega', ambito: 'a', etiqueta: ['entrega', 'docente'],
+    unicos: [['entrega', 'docente']],
+    campos: [
+      { k: 'entrega', et: 'Entrega', t: 'ref', ref: 'entregas', req: true },
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ESTADOS_ENTREGA, def: 'Pendiente', req: true },
+      { k: 'fecha_entrega', et: 'Fecha de entrega', t: 'fecha' },
+      { k: 'obs', et: 'Observación', t: 'texto', max: 200 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: ADM },
+    ui: { columnas: ['entrega', 'docente', 'estado', 'fecha_entrega'] },
+  },
+  avisos: {
+    clave: 'avisos', titulo: 'Avisos y circulares', singular: 'Aviso', ambito: 'a', etiqueta: 'titulo', protegido: true,
+    campos: [
+      { k: 'titulo', et: 'Título', t: 'texto', req: true, max: 120 },
+      { k: 'mensaje', et: 'Mensaje', t: 'textoLargo', req: true, max: 1500 },
+      { k: 'fecha_inicio', et: 'Se publica el', t: 'fecha', req: true },
+      { k: 'fecha_fin', et: 'Vigente hasta (opcional)', t: 'fecha' },
+      { k: 'destino', et: 'Dirigido a', t: 'lista', op: DESTINOS, def: 'Todos', req: true },
+      { k: 'importancia', et: 'Importancia', t: 'lista', op: IMPORTANCIA, def: 'Normal', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['fecha_inicio', 'titulo', 'destino', 'importancia'] },
+  },
+  avisos_leidos: {
+    clave: 'avisos_leidos', titulo: 'Enterados de avisos', singular: 'Enterado', ambito: 'a', etiqueta: ['aviso', 'docente'],
+    unicos: [['aviso', 'docente']],
+    campos: [
+      { k: 'aviso', et: 'Aviso', t: 'ref', ref: 'avisos', req: true },
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'fecha', et: 'Fecha en que se enteró', t: 'fecha', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: REGISTRA },
+    ui: { columnas: ['aviso', 'docente', 'fecha'] },
+  },
+
   // Módulos que solo toca el servidor: nunca viajan por la sincronización.
   usuarios: {
     clave: 'usuarios', titulo: 'Usuarios', ambito: 'g', soloServidor: true, permisos: {},
@@ -1382,7 +1601,7 @@ function fusionar(actual, cambio, ahora, usuarioId) {
 // ============================================================================
 
 var API_VERSION = 1;
-var SERVIDOR_VERSION = '0.1.0+0a678262';
+var SERVIDOR_VERSION = '0.1.0+92826af6';
 var DIAS_TOKEN = 14;               // duración de la sesión
 var MAX_CAMBIOS = 200;             // cambios por sincronización
 var LIMITE_FILAS = 1500;           // filas por respuesta (el cliente pide más si hace falta)
@@ -2259,6 +2478,26 @@ REGLAS_.bloques_horario = function (ctx, d, fila, actual) {
 REGLAS_.comite_integrantes = function (ctx, d, fila, actual, anio, info) {
   var doc = vivas_(ctx, 'docentes', 0).filter(function (x) { return x._id === fila.docente; })[0];
   if (doc && info.nuevo && doc.estado === 'Inactivo') throw Err_('DATOS', doc.nombre + ' está deshabilitado.');
+  return {};
+};
+
+// ===== servidor/37-reglas-agenda.gs =====
+// ---------- Reglas de la agenda: eventos, entregas y avisos ----------
+
+REGLAS_.eventos = function (ctx, d, fila, actual, anio) {
+  exigir_(reglasEvento({ fila: fila, anio: anio }));
+  return {};
+};
+
+REGLAS_.entregas_estado = function (ctx, d, fila, actual, anio) {
+  var entrega = vivas_(ctx, 'entregas', anio).filter(function (e) { return e._id === fila.entrega; })[0];
+  var res = reglasEntregaEstado({ fila: fila, entrega: entrega, docentes: vivas_(ctx, 'docentes', 0) });
+  exigir_(res);
+  return res.derivados;
+};
+
+REGLAS_.avisos = function (ctx, d, fila, actual, anio) {
+  exigir_(reglasAviso({ fila: fila, anio: anio }));
   return {};
 };
 
