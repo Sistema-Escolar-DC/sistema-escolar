@@ -49,7 +49,7 @@ Si prefiere no usar la variable, igual funciona: en la pantalla de ingreso de ca
 
 1. Abra la dirección de la aplicación. Como es la primera vez, verá **"Primera vez: cree el usuario Director"**.
 2. Escriba el **código de instalación** (Parte A5), su nombre, un usuario (por ejemplo `director`) y una contraseña de al menos 8 caracteres.
-3. Ya dentro: **Configuración** → escriba el nombre de la escuela. **Usuarios y roles** → cree una persona por cada empleado, con su rol:
+3. Ya dentro, se abre solo el **asistente de configuración** (nombre, logos, país y moneda, niveles y grados, turnos, recibos, seguridad); tarda unos minutos y todo se puede cambiar después en **Configuración** (ver [`configuracion-escuela.md`](configuracion-escuela.md)). Luego, en **Usuarios y roles**, cree una persona por cada empleado, con su rol:
    - **Director**: todo.
    - **Contador**: catálogos contables y consulta de bitácora.
    - **Tesorero**: proveedores y, en las próximas fases, caja y depósitos.
@@ -67,6 +67,7 @@ Cuando haya una versión nueva del servidor (el archivo `dist/apps-script/Codigo
 
 1. Abra el proyecto en Apps Script, reemplace el contenido de `Código.gs` con el nuevo y guarde.
 2. **Implementar → Administrar implementaciones →** lápiz ✏️ **→ Versión: Nueva versión → Implementar**. La dirección `/exec` **no cambia**.
+   - Si Google pide **permisos nuevos** (los avisos por correo usan el permiso de enviar correo), revíselos y acepte igual que en la instalación. Para ver el aviso, ejecute una vez cualquier función desde el editor (por ejemplo `mostrarCodigoInstalacion`).
 3. Compruébelo en la aplicación: **Mi cuenta y sincronización → Probar conexión** muestra la versión del servidor.
 
 La aplicación web se actualiza sola al juntar cambios en `main`; si hay versión nueva, el sistema avisa que se recargue la página.
@@ -75,7 +76,7 @@ La aplicación web se actualiza sola al juntar cambios en `main`; si hay versió
 
 ## Respaldos
 
-- **Automático**: cada noche se copian todos los archivos a `SISTEMA ESCOLAR / Respaldos` en Drive (se conservan 30). También hay un botón en **Respaldo** para hacerlo al momento.
+- **Automático**: se copian todos los archivos a `SISTEMA ESCOLAR / Respaldos` en Drive (por defecto cada noche y se conservan 30; frecuencia, hora, cantidad y carpeta se eligen en **Configuración → Datos y respaldos**). También hay un botón en **Respaldo** para hacerlo al momento.
 - **Fuera de Google (recomendado cada mes y al cerrar el año)**: en **Respaldo → Descargar respaldo** se baja un archivo `.json`. Guárdelo en una memoria USB o en otra cuenta. **Restaurar** vuelve a agregar lo que falte; nunca reemplaza datos existentes.
 
 ## Problemas frecuentes

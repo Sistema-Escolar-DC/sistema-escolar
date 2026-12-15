@@ -924,7 +924,11 @@ function validarConfig(actual, cambios, ctx) {
 
 // Qué cambió entre dos configuraciones: [{ k, et, antes, despues }] con resúmenes cortos para la bitácora.
 function resumenValor(c, v) {
-  if (c.t === 'tabla') return (v || []).length + (v && v.length === 1 ? ' fila' : ' filas');
+  if (c.t === 'tabla') {
+    const n = (v || []).length, k = (c.resumen && c.resumen[0]) || 'nombre';
+    const nombres = (v || []).slice(0, 3).map((f) => String(f[k] === undefined ? '' : f[k]).slice(0, 25)).filter(Boolean);
+    return n + (n === 1 ? ' fila' : ' filas') + (nombres.length && c.cols.some((x) => x.k === k && x.t !== 'ref') ? ' (' + nombres.join(', ') + (n > 3 ? '…' : '') + ')' : '');
+  }
   if (c.t === 'imagen') return v ? 'imagen cargada' : 'sin imagen';
   if (c.t === 'modulos') return (v || []).length ? (v || []).length + ' desactivados' : 'todos activos';
   if (Array.isArray(v)) return v.join(', ').slice(0, 80);
@@ -1096,7 +1100,7 @@ function fusionar(actual, cambio, ahora, usuarioId) {
 // ============================================================================
 
 var API_VERSION = 1;
-var SERVIDOR_VERSION = '0.1.0+f591bd56';
+var SERVIDOR_VERSION = '0.1.0+73837b3f';
 var MAX_CAMBIOS = 200;             // cambios por sincronización
 var LIMITE_FILAS = 1500;           // filas por respuesta (el cliente pide más si hace falta)
 // Sesión, bloqueos, respaldos, zona horaria y año fiscal se configuran por escuela: ver ajustes_() en 45-config.gs.

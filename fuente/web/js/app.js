@@ -7,7 +7,10 @@ import { Sincronizador } from './sincronizacion.js';
 import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
+import { Plantilla } from './plantilla.js';
 import './vistas.js';
+import './vistas-config.js';
+import { sugerirAsistente } from './asistente.js';
 
 for (const k of Object.keys(MODULOS)) defMod(MODULOS[k]);
 
@@ -110,7 +113,25 @@ async function entrar(perfil) {
   $('#login').classList.add('hidden');
   armarMarco();
   sync.iniciar();
-  if (!location.hash || location.hash === '#/') location.hash = '#/inicio'; else render();
+  if (!location.hash || location.hash === '#/') location.hash = '#/' + Plantilla.rutaInicial(perfil.usuario.rol, (r) => itemsMenu().filter(visible).some((i) => i.ruta === r)); else render();
+}
+
+// Vuelve a pedir el perfil (configuración y permisos vigentes); solo repinta si algo cambió.
+async function refrescarPerfil() {
+  try {
+    const viejo = Sesion.perfil();
+    const r = await api('sesion');
+    Sesion.guardar(r);
+    if (JSON.stringify([viejo.config, viejo.permisos, viejo.usuario.rol]) !== JSON.stringify([r.config, r.permisos, r.usuario.rol])) { armarMarco(); render(); }
+  } catch { /* sin conexión o sesión vencida: lo resuelve la sincronización */ }
+}
+
+async function cerrarPorInactividad() {
+  Plantilla.detener();
+  try { if (sync.estado.fase !== 'offline') await sync.ejecutar(); } catch { /* sin conexión */ }
+  sync.detener(); Sesion.cerrar();   // los cambios sin enviar se quedan en este equipo para la próxima vez
+  location.hash = '';
+  pantallaAcceso('Su sesión se cerró por inactividad. Los cambios pendientes de este equipo se conservan.');
 }
 
 async function salir() {
@@ -125,6 +146,7 @@ async function salir() {
 }
 
 function limpiarSesionUI() {
+  Plantilla.detener();
   if (limpieza) { limpieza(); limpieza = null; }
   sync.detener();
 }
@@ -138,8 +160,10 @@ function visible(it) {
 function armarMarco() {
   const p = Sesion.perfil();
   $('#app').classList.remove('hidden');
+  Plantilla.aplicar(p.config);   // colores, tema, logo, formatos, roles propios y módulos apagados de esta escuela
+  Plantilla.vigilar(Plantilla.tipada().seg_inactividad_min, cerrarPorInactividad);
   $('#sideName').textContent = p.config.escuela_nombre;
-  const items = itemsMenu().filter(visible);
+  const items = Plantilla.ordenar(itemsMenu().filter(visible));
   $('#nav').innerHTML = ORDEN.map((sec) => {
     const its = items.filter((i) => i.seccion === sec);
     return its.length ? `<div class="sec">${esc(sec)}</div>` + its.map((i) => `<button data-ruta="${i.ruta}">${icono(i.icono || 'etiqueta')}<span>${esc(i.titulo)}</span></button>`).join('') : '';
@@ -153,6 +177,7 @@ function armarMarco() {
   $('#uRole').textContent = p.usuario.rol;
   $('#sideFoot').textContent = 'Versión ' + document.querySelector('meta[name=app-version]').content;
   pintarEstado(sync.estado);
+  sugerirAsistente(app);   // primera vez: ofrece el asistente de configuración al Director
 }
 
 function pintarEstado(e) {
@@ -193,6 +218,7 @@ async function render() {
 
 // ---------------------------------------------------------------- arranque
 async function arrancar() {
+  Plantilla.marcaGuardada();   // antes de iniciar sesión: nombre y colores de la última vez en este equipo
   if (!Sesion.url()) {
     try { const c = await (await fetch('config.json', { cache: 'no-store' })).json(); if (c.urlServidor) Sesion.setUrl(c.urlServidor); } catch { /* sin config.json */ }
   }
@@ -205,7 +231,7 @@ async function arrancar() {
 
   if (Sesion.perfil() && !Sesion.vencida()) {          // sesión guardada: entra aunque no haya internet
     $('#login').classList.add('hidden');
-    armarMarco(); sync.iniciar(); render();
+    armarMarco(); sync.iniciar(); render(); refrescarPerfil();
   } else pantallaAcceso(Sesion.perfil() ? 'Su sesión venció. Inicie sesión de nuevo.' : '');
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

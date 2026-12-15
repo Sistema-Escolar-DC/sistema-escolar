@@ -4,6 +4,7 @@ import { $, $$, esc, toast, modal, confirmar, descargar, icono, bus } from './ut
 import { ROLES } from './compartido/comun.js';
 import { CONFIG_CLAVES } from './compartido/esquema.js';
 import { ErrorApi } from './api.js';
+import { Plantilla } from './plantilla.js';
 
 const mensajeDe = (e) => (e && e.message) || 'Ocurrió un error.';
 const fechaHora = (ms) => (ms ? new Date(ms).toLocaleString('es-SV', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
@@ -119,7 +120,7 @@ defView('usuarios', 'Usuarios y roles', async (cont, app) => {
           <label class="f">Usuario (para entrar)<input class="i" id="u_usuario" value="${esc(u ? u.usuario : '')}" autocomplete="off" placeholder="ej. maria.lopez"></label>
           <label class="f">Nombre completo<input class="i" id="u_nombre" value="${esc(u ? u.nombre : '')}" autocomplete="off"></label>
           <label class="f">Cargo<input class="i" id="u_cargo" value="${esc(u ? u.cargo : '')}" autocomplete="off"></label>
-          <label class="f">Rol<select class="i" id="u_rol">${ROLES.map((r) => `<option ${u && u.rol === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+          <label class="f">Rol<select class="i" id="u_rol">${ROLES.concat(Plantilla.rolesPropios()).map((r) => `<option ${u && u.rol === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
           <label class="f">${u ? 'Nueva contraseña (vacío = no cambiar)' : 'Contraseña inicial (mínimo 8 caracteres)'}<input class="i" id="u_clave" type="password" autocomplete="new-password"></label>
           <label class="f chk" style="align-self:end"><input type="checkbox" id="u_activo" ${!u || u.activo ? 'checked' : ''}> Usuario activo</label></div>
           <div class="alert bad hidden" data-msg style="margin-top:12px"></div>
