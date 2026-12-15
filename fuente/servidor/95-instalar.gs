@@ -35,9 +35,7 @@ function instalar() {
   });
   var mods = Object.keys(MODULOS).map(function (k) { return MODULOS[k]; }).filter(function (m) { return m.ambito === 'g'; });
   var r = crearArchivo_(ctx, 'ESCUELA - CONFIGURACION', mods);
-  var cfg = r.ss.insertSheet('CONFIG');
-  cfg.getRange(1, 1, CONFIG_CLAVES.length, 2).setNumberFormat('@');
-  cfg.getRange(1, 1, CONFIG_CLAVES.length, 2).setValues(CONFIG_CLAVES.map(function (c) { return [c.k, c.def]; }));
+  escribirConfigHoja_(r.ss, configATextos(configDefecto()));
   r.ss.deleteSheet(r.predeterminada);
   setProps_({ ID_GLOBAL: r.ss.getId() });
   crearArchivoAnio_(ctx, anioActual_());
@@ -53,12 +51,14 @@ function mostrarCodigoInstalacion() {
   else Logger.log('El primer usuario Director ya fue creado; el código de instalación ya no existe.');
 }
 
+// El disparador corre cada día a la hora elegida en Configuración; la frecuencia (diaria, semanal, mensual) la decide respaldoDiario().
 function instalarRespaldoDiario() {
+  var hora = ajustes_().respHora;
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'respaldoDiario') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('respaldoDiario').timeBased().everyDays(1).atHour(2).create();
-  Logger.log('Respaldo automático diario programado (entre 2 y 3 a. m.).');
+  ScriptApp.newTrigger('respaldoDiario').timeBased().everyDays(1).atHour(hora).create();
+  Logger.log('Respaldo automático programado (entre las ' + hora + ' y las ' + (hora + 1) + ' h).');
 }
 
 // Recuperación si se olvida la contraseña del Director (solo quien edita el proyecto de Apps Script puede hacerlo).

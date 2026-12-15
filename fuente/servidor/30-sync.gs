@@ -134,17 +134,3 @@ function accionAniosCrear_(ctx, p) {
   bit_(ctx, 'anio_crear', '', String(anio), { anio: anio });
   return { anios: listarAnios_() };
 }
-
-function accionConfigGuardar_(ctx, p) {
-  var datos = p.config && typeof p.config === 'object' ? p.config : {};
-  var h = ssGlobal_(ctx).getSheetByName('CONFIG');
-  var actual = leerConfig_(ctx);
-  var filas = [];
-  CONFIG_CLAVES.forEach(function (c) {
-    var v = c.k in datos ? String(datos[c.k]).trim().slice(0, 200) : actual[c.k];
-    filas.push([c.k, v]);
-  });
-  conBloqueo_(function () { h.getRange(1, 1, filas.length, 2).setValues(filas); });
-  bit_(ctx, 'config_guardar', '', '', datos);
-  return { config: leerConfig_(ctx) };
-}

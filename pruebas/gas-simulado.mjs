@@ -61,7 +61,7 @@ class Libro {
   deleteSheet(h) { this.hojas = this.hojas.filter((x) => x !== h); }
 }
 class Carpeta {
-  constructor(sim, nombre, padre) { this.sim = sim; this.nombre = nombre; this.padre = padre; this.id = 'carpeta' + (++sim.n); this.papelera = false; this.creada = Date.now(); sim.carpetas.set(this.id, this); }
+  constructor(sim, nombre, padre) { this.sim = sim; this.nombre = nombre; this.padre = padre; this.id = 'carpeta' + String(++sim.n).padStart(6, '0'); this.papelera = false; this.creada = Date.now(); sim.carpetas.set(this.id, this); }
   getId() { return this.id; }
   getName() { return this.nombre; }
   setTrashed(v) { this.papelera = v; }
@@ -72,7 +72,7 @@ class Carpeta {
 function iter(arr) { let i = 0; return { hasNext: () => i < arr.length, next: () => arr[i++] }; }
 
 export function crearServidorSimulado() {
-  const sim = { n: 0, libros: new Map(), carpetas: new Map(), archivos: new Map(), props: {}, cache: new Map(), triggers: [], bloqueos: 0, logs: [] };
+  const sim = { n: 0, libros: new Map(), carpetas: new Map(), archivos: new Map(), props: {}, cache: new Map(), triggers: [], bloqueos: 0, logs: [], correos: [] };
   const archivoDe = (libro, carpeta) => ({
     libro, carpeta,
     getName: () => libro.nombre,
@@ -115,7 +115,7 @@ export function crearServidorSimulado() {
     base64EncodeWebSafe: (b) => Buffer.from(b).toString('base64url'),
   };
   const ScriptApp = {
-    newTrigger: (fn) => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, create() { sim.triggers.push({ fn }); } }),
+    newTrigger: (fn) => ({ timeBased() { return this; }, everyDays() { return this; }, atHour(h) { this.hora = h; return this; }, create() { sim.triggers.push({ fn, hora: this.hora }); } }),
     getProjectTriggers: () => sim.triggers.map((t) => ({ getHandlerFunction: () => t.fn })),
     deleteTrigger: () => { sim.triggers = []; },
   };
@@ -123,8 +123,9 @@ export function crearServidorSimulado() {
     MimeType: { JSON: 'json' },
     createTextOutput: (s) => ({ contenido: s, setMimeType() { return this; } }),
   };
+  const MailApp = { sendEmail: (para, asunto, cuerpo) => { sim.correos.push({ para, asunto, cuerpo }); } };
   const contexto = vm.createContext({
-    SpreadsheetApp, DriveApp, PropertiesService, CacheService, LockService, Utilities, ScriptApp, ContentService,
+    SpreadsheetApp, DriveApp, PropertiesService, CacheService, LockService, Utilities, ScriptApp, ContentService, MailApp,
     Logger: { log: (m) => sim.logs.push(String(m)) }, console: { error() {}, log() {} },
   });
   const codigo = empaquetarServidor(RAIZ, 'prueba');

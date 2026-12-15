@@ -11,6 +11,7 @@ var ACCIONES_ = {
   'usuarios.listar': { roles: ['Director'], fn: function (ctx) { return accionUsuariosListar_(ctx); } },
   'usuarios.guardar': { roles: ['Director'], fn: function (ctx, p) { return accionUsuariosGuardar_(ctx, p); } },
   'config.guardar': { roles: ['Director'], fn: function (ctx, p) { return accionConfigGuardar_(ctx, p); } },
+  'config.historial': { roles: ['Director'], fn: function (ctx, p) { return accionConfigHistorial_(ctx, p); } },
   'anios.crear': { roles: ['Director'], fn: function (ctx, p) { return accionAniosCrear_(ctx, p); } },
   'bitacora.listar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionBitacoraListar_(ctx, p); } },
   'respaldo.listar': { roles: ['Director'], fn: function (ctx) { return accionRespaldoListar_(ctx); } },
@@ -30,6 +31,7 @@ function json_(obj) {
 
 function ejecutar_(texto) {
   PROPS_ = null;
+  cargarPlantilla_();
   var ctx = nuevoCtx_();
   var salida;
   try {
@@ -62,6 +64,7 @@ function doPost(e) {
 
 function doGet() {
   PROPS_ = null;
+  cargarPlantilla_();
   var s;
   try { s = accionPing_(nuevoCtx_()); s.ok = true; } catch (e) { s = { ok: false, mensaje: 'Error interno del servidor.' }; }
   return json_(s);
