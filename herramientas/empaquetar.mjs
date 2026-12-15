@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 
 // Orden de concatenación: lo que se usa al cargar (constantes) debe ir antes de quien lo usa.
-const COMPARTIDOS = ['comun.js', 'config-escuela.js', 'esquema.js', 'fusion.js'];
+const COMPARTIDOS = ['comun.js', 'config-escuela.js', 'reglas-personal.js', 'reglas-academico.js', 'reglas-agenda.js', 'esquema.js', 'fusion.js'];
 
 export function quitarModulos(fuente, nombre) {
   // Solo se permite importar otro archivo compartido (`import { a } from './comun.js';` en una línea): en el servidor todo

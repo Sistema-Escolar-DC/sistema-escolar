@@ -208,6 +208,16 @@ export const CONFIG_GRUPOS = [
         cfCampo('personal_alerta_tardias', 'Avisar con tantas llegadas tardías en el mes', 'numero', 3, { min: 0, max: 31 }),
         cfCampo('personal_saldo_ambos', 'Docentes en ambos turnos: saldo de permisos', 'lista', 'compartido', { op: ['compartido', 'separado'] }),
       ] },
+      { id: 'turnos_personal', titulo: 'Horario oficial y firmas del personal', campos: [
+        cfCampo('turno_mat_entrada', 'Matutino: hora de entrada', 'hora', '07:00'),
+        cfCampo('turno_mat_salida', 'Matutino: hora de salida', 'hora', '12:00'),
+        cfCampo('turno_mat_subdirector', 'Matutino: subdirector(a) que firma', 'texto', '', { max: 120 }),
+        cfCampo('turno_mat_cargo', 'Matutino: cargo que firma', 'texto', 'Subdirector(a)', { max: 80 }),
+        cfCampo('turno_vesp_entrada', 'Vespertino: hora de entrada', 'hora', '13:00'),
+        cfCampo('turno_vesp_salida', 'Vespertino: hora de salida', 'hora', '18:00'),
+        cfCampo('turno_vesp_subdirector', 'Vespertino: subdirector(a) que firma', 'texto', '', { max: 120 }),
+        cfCampo('turno_vesp_cargo', 'Vespertino: cargo que firma', 'texto', 'Subdirector(a)', { max: 80 }),
+      ] },
       { id: 'permisos', titulo: 'Tipos de permiso', campos: [
         cfTabla('permisos_tipos', 'Tipos de permiso', [cfCol('nombre', 'Nombre', 'texto', '', { req: true, max: 60 }), cfCol('limite', 'Límite en días (0 = sin límite)', 'numero', 0, { min: 0, max: 365 }),
           cfCol('periodo', 'El límite se cuenta', 'lista', 'Por año', { op: ['Por año', 'Por mes', 'Por evento'] }), cfCol('color', 'Color', 'color', '#1c3d8c'),

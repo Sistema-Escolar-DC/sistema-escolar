@@ -1,6 +1,7 @@
 // Código compartido entre el navegador y Apps Script.
-// Reglas: sin `import`, solo `export function|const`, sin APIs del navegador al cargar.
-// El empaquetador del servidor elimina la palabra `export` y concatena los archivos.
+// Reglas: solo `export function|const`, sin APIs del navegador al cargar. Un archivo compartido solo puede
+// importar a otro compartido con una línea `import { a, b } from './otro.js';` (el empaquetador del servidor
+// quita esas líneas y la palabra `export`, y concatena los archivos, así que todo queda en un mismo ámbito).
 
 export const ROLES = ['Director', 'Contador', 'Tesorero', 'Digitador', 'Consulta'];
 
@@ -107,7 +108,18 @@ export function validarCampo(c, v) {
     case 'numero':
       if (!Number.isSafeInteger(v)) return { error: et + (c.t === 'dinero' ? ': monto inválido (debe ser centavos enteros)' : ': debe ser un número entero') };
       if (c.min !== undefined && v < c.min) return { error: et + ': no puede ser menor que ' + c.min };
+      if (c.max !== undefined && v > c.max) return { error: et + ': no puede ser mayor que ' + c.max };
       return { valor: v };
+    case 'hora':
+      return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? { valor: v } : { error: et + ': hora inválida (use HH:MM, por ejemplo 07:30)' };
+    case 'color':
+      return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? { valor: v.toLowerCase() } : { error: et + ': color inválido' };
+    case 'enlace':
+      return typeof v === 'string' && v.length <= 500 && /^https:\/\/[^\s<>"']+$/i.test(v.trim()) ? { valor: v.trim() } : { error: et + ': debe ser un enlace que empiece con https://' };
+    case 'horario': {
+      const h = normalizarHorario(v);
+      return h === null ? { error: et + ': horario inválido' } : { valor: h };
+    }
     case 'fecha':
       return esFecha(v) ? { valor: v } : { error: et + ': fecha inválida (use AAAA-MM-DD)' };
     case 'lista':
@@ -122,6 +134,7 @@ export function validarCampo(c, v) {
       const max = c.max || (c.t === 'textoLargo' ? 2000 : 200);
       if (t.length > max) return { error: et + ': máximo ' + max + ' caracteres' };
       if (c.t === 'correo' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return { error: et + ': correo inválido' };
+      if (c.pat && t && !new RegExp(c.pat).test(t)) return { error: et + ': ' + (c.patMsg || 'formato inválido') };
       return { valor: t };
     }
   }
@@ -145,3 +158,59 @@ export function validarFila(modulo, datos, parcial) {
   for (const k in datos) if (!conocidos[k]) errores.push({ k, mensaje: 'Campo desconocido: ' + k });
   return { errores, valores };
 }
+
+// ---------- etiqueta de un registro (para listas desplegables y mensajes) ----------
+// modulo.etiqueta puede ser un campo ('nombre') o varios (['grado', 'letra']) que se unen con espacios.
+export function etiquetaDe(modulo, fila) {
+  if (!fila) return '';
+  const e = modulo.etiqueta;
+  if (Array.isArray(e)) return e.map((k) => (fila[k] === null || fila[k] === undefined ? '' : String(fila[k]))).filter(Boolean).join(' ');
+  return fila[e] === null || fila[e] === undefined ? '' : String(fila[e]);
+}
+
+// ---------- horas, minutos y horarios semanales ----------
+export function horaAMin(h) {
+  if (typeof h !== 'string' || !/^\d{2}:\d{2}$/.test(h)) return null;
+  return Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+}
+export function minAHora(m) {
+  const t = Math.max(0, Math.round(m));
+  return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+}
+
+// Horario semanal propio: texto JSON {"1":[["07:00","12:00"]],"3":[["13:00","14:00"],["16:00","17:00"]]}
+// (clave = día 1 lunes … 6 sábado; cada día tiene de 1 a 3 bloques que no se traslapan). Vacío = usa el turno completo.
+// Devuelve el texto normalizado (bloques ordenados) o null si es inválido.
+export function normalizarHorario(texto) {
+  if (texto === '' || texto === null || texto === undefined) return '';
+  let o;
+  try { o = typeof texto === 'string' ? JSON.parse(texto) : texto; } catch (e) { return null; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const out = {};
+  const dias = Object.keys(o);
+  if (dias.length > 6) return null;
+  for (const d of dias.sort()) {
+    if (!/^[1-6]$/.test(d) || !Array.isArray(o[d]) || o[d].length < 1 || o[d].length > 3) return null;
+    const bl = [];
+    for (const b of o[d]) {
+      if (!Array.isArray(b) || b.length !== 2) return null;
+      const a = horaAMin(b[0]), z = horaAMin(b[1]);
+      if (a === null || z === null || a >= 24 * 60 || z > 24 * 60 || z <= a) return null;
+      bl.push([b[0], b[1]]);
+    }
+    bl.sort((x, y) => horaAMin(x[0]) - horaAMin(y[0]));
+    for (let i = 1; i < bl.length; i++) if (horaAMin(bl[i][0]) < horaAMin(bl[i - 1][1])) return null;
+    out[d] = bl;
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : '';
+}
+
+// ---------- fechas (cálculo con enteros: sin zonas horarias ni horario de verano) ----------
+export function fechaADias(iso) {
+  return Math.floor(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86400000);
+}
+export function diasAFecha(n) { return new Date(n * 86400000).toISOString().slice(0, 10); }
+export function sumarDias(iso, n) { return diasAFecha(fechaADias(iso) + n); }
+export function diaSemana(iso) { return new Date(fechaADias(iso) * 86400000).getUTCDay(); }   // 0 domingo … 6 sábado
+export function diasEntre(a, b) { return fechaADias(b) - fechaADias(a); }
+export function finDeMes(anio, mes) { return diasAFecha(Math.floor(Date.UTC(anio, mes, 1) / 86400000) - 1); }   // mes 1-12

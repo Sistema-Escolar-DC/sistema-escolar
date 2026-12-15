@@ -70,6 +70,32 @@ export function descargar(nombre, contenido, tipo = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+// Fecha de hoy en la zona del equipo, AAAA-MM-DD (no en UTC: a las 8 p. m. en El Salvador UTC ya es "mañana").
+export function hoyISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+// Pide un texto (por ejemplo el motivo de una eliminación). Devuelve el texto o null si cancela.
+export function pedirTexto(titulo, mensaje, { requerido = true, si = 'Aceptar', peligro = false } = {}) {
+  return new Promise((res) => {
+    let fin = false;
+    const salir = (v) => { if (!fin) { fin = true; res(v); } };
+    const m = modal({
+      titulo, alCerrar: () => salir(null),
+      cuerpo: `<p style="margin:0 0 8px">${esc(mensaje)}</p><textarea class="i" rows="3" maxlength="200" data-txt></textarea><div class="ferr" data-e></div>`,
+      pie: `<button class="btn" data-no>Cancelar</button><button class="btn ${peligro ? 'danger' : 'primary'}" data-si>${esc(si)}</button>`,
+    });
+    const ta = m.el.querySelector('[data-txt]');
+    m.el.querySelector('[data-no]').onclick = () => m.cerrar();
+    m.el.querySelector('[data-si]').onclick = () => {
+      const v = ta.value.trim();
+      if (requerido && !v) { m.el.querySelector('[data-e]').textContent = 'Escriba el motivo.'; ta.focus(); return; }
+      salir(v); m.cerrar();
+    };
+  });
+}
+
 export function formatoFecha(iso) {
   if (!/^\d{4}-\d\d-\d\d$/.test(iso || '')) return esc(iso || '');
   const a = iso.slice(0, 4), m = iso.slice(5, 7), d = iso.slice(8);
@@ -93,6 +119,20 @@ const I = {
   bajar: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   subir: '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>',
   buscar: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  docentes: '<circle cx="12" cy="7" r="3.5"/><path d="M5 21c0-4 3-6.5 7-6.5s7 2.500 7 6.500"/>',
+  permiso: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 14l2 2 4-4"/>',
+  reloj: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  saldo: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  libro: '<path d="M4 4h7a3 3 0 013 3v13a2 2 0 00-2-2H4zM20 4h-6a2 2 0 00-2 2v12a2 2 0 012-2h6z"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+  aula: '<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6"/>',
+  suplencia: '<path d="M16 3h5v5M21 3l-7 7M8 21H3v-5M3 21l7-7"/>',
+  grupo: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.500"/><path d="M2 20c0-3.500 2.500-5.500 6-5.500s6 2 6 5.500M15 15c3 0 6 1.500 6 5"/>',
+  bandera: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  campana: '<path d="M6 8a6 6 0 1112 0c0 7 3 9 3 9H3s3-2 3-9M10.300 21a1.900 1.900 0 003.400 0"/>',
+  grafico: '<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
+  calculadora: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 11h2M14 11h2M8 15h2M14 15h2M8 19h2M14 19h2"/>',
+  imprimir: '<path d="M6 9V3h12v6M6 18H4v-8h16v8h-2M8 14h8v7H8z"/>',
 };
 export function icono(n) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || I.etiqueta}</svg>`;

@@ -8,9 +8,24 @@ import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
 import { Plantilla } from './plantilla.js';
+import { pintarInsignia, abrirNovedades } from './novedades.js';
 import './vistas.js';
 import './vistas-config.js';
 import { sugerirAsistente } from './asistente.js';
+import './vistas-inicio.js';
+import './vistas-docentes.js';
+import './vistas-permisos.js';
+import './vistas-asistencia.js';
+import './vistas-carga.js';
+import './vistas-horario.js';
+import './vistas-aulas.js';
+import './vistas-suplencias.js';
+import './vistas-comisiones.js';
+import './vistas-calendario.js';
+import './vistas-entregas.js';
+import './vistas-estadisticas.js';
+import './vistas-calculadoras.js';
+import './vistas-reportes.js';
 
 for (const k of Object.keys(MODULOS)) defMod(MODULOS[k]);
 
@@ -30,7 +45,7 @@ const app = {
 let limpieza = null;
 
 // ---------------------------------------------------------------- acceso
-const ORDEN = ['Principal', 'Catálogos', 'Administración', 'Cuenta'];
+const ORDEN = ['Principal', 'Personal', 'Académico', 'Agenda', 'Análisis', 'Catálogos', 'Administración', 'Cuenta'];
 const urlCorta = (u) => (u.length > 46 ? u.slice(0, 30) + '…' + u.slice(-12) : u);
 
 function cajaAcceso(html) {
@@ -165,7 +180,7 @@ function armarMarco() {
   $('#sideName').textContent = p.config.escuela_nombre;
   const items = Plantilla.ordenar(itemsMenu().filter(visible));
   $('#nav').innerHTML = ORDEN.map((sec) => {
-    const its = items.filter((i) => i.seccion === sec);
+    const its = items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50));
     return its.length ? `<div class="sec">${esc(sec)}</div>` + its.map((i) => `<button data-ruta="${i.ruta}">${icono(i.icono || 'etiqueta')}<span>${esc(i.titulo)}</span></button>`).join('') : '';
   }).join('');
   $$('#nav button').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });
@@ -178,6 +193,7 @@ function armarMarco() {
   $('#sideFoot').textContent = 'Versión ' + document.querySelector('meta[name=app-version]').content;
   pintarEstado(sync.estado);
   sugerirAsistente(app);   // primera vez: ofrece el asistente de configuración al Director
+  pintarInsignia();
 }
 
 function pintarEstado(e) {
@@ -197,6 +213,7 @@ async function render() {
   if (!Sesion.perfil() || $('#app').classList.contains('hidden')) return;
   if (limpieza) { limpieza(); limpieza = null; }
   const r = location.hash.replace(/^#\/?/, '') || 'inicio';
+  const [ruta, ...partes] = r.split('/');   // una pantalla puede recibir parámetros: #/expediente/<id>
   const vista = $('#view');
   vista.innerHTML = '';
   const cont = document.createElement('div');   // contenedor nuevo por pantalla: no se acumulan eventos de pantallas anteriores
@@ -206,11 +223,11 @@ async function render() {
     const mod = MODULOS[r.slice(2)];
     if (mod && !mod.soloServidor && Sesion.puede(mod.clave, 'leer')) { titulo = mod.titulo; fn = () => renderLista(app, mod, cont); }
   } else {
-    const v = vistaDe(r);
-    if (v && (!v.roles || v.roles.includes(Sesion.rol()))) { titulo = v.titulo; fn = () => v.render(cont, app); }
+    const v = vistaDe(ruta);
+    if (v && (!v.roles || v.roles.includes(Sesion.rol())) && (!v.modulo || Sesion.puede(v.modulo, 'leer'))) { titulo = v.titulo; fn = () => v.render(cont, app, partes); }
   }
   $('#vTitle').textContent = titulo;
-  $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.ruta === r));
+  $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.ruta === (r.startsWith('m/') ? r : ruta)));
   if (!fn) { cont.innerHTML = '<div class="alert warn">No tiene acceso a esta sección o no existe.</div>'; return; }
   try { limpieza = (await fn()) || null; }
   catch (e) { console.error(e); cont.innerHTML = `<div class="alert bad">No se pudo mostrar esta pantalla: ${esc(e.message)}</div>`; }
@@ -227,6 +244,7 @@ async function arrancar() {
   bus.on('rechazos', (r) => toast(r.rechazos ? `${r.rechazos} cambio(s) no se guardaron. Vea Mi cuenta.` : `Se conservó el valor del servidor en ${r.conflictos} campo(s) que otra persona cambió antes. Vea Mi cuenta.`, 'err', 9000));
   $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
   $('#logoutBtn').onclick = salir;
+  $('#newBtn').onclick = abrirNovedades;
   $('#side').addEventListener('click', (e) => { if (e.target.closest('#nav button')) $('#side').classList.remove('open'); });
 
   if (Sesion.perfil() && !Sesion.vencida()) {          // sesión guardada: entra aunque no haya internet
@@ -235,9 +253,25 @@ async function arrancar() {
   } else pantallaAcceso(Sesion.perfil() ? 'Su sesión venció. Inicie sesión de nuevo.' : '');
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    const habia = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia) toast('Hay una versión nueva del sistema. Recargue la página para usarla.', '', 12000); });
+    let controlado = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (controlado) avisoActualizar(); else controlado = true; });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Buscar versión nueva al abrir, al volver a la pestaña, al volver internet y cada 5 minutos.
+      const buscar = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') buscar(); });
+      window.addEventListener('online', buscar);
+      setInterval(buscar, 5 * 60 * 1000);
+    }).catch(() => {});
   }
+}
+
+// Aviso fijo (no desaparece solo) cuando ya hay una versión nueva lista. Recargar es seguro: los cambios pendientes quedan guardados en el equipo.
+function avisoActualizar() {
+  if ($('#updBar')) return;
+  const b = document.createElement('div');
+  b.id = 'updBar'; b.setAttribute('role', 'alert');
+  b.innerHTML = '<span>Hay una versión nueva del sistema.</span><button class="btn sm primary" type="button">Actualizar ahora</button>';
+  $('button', b).onclick = () => location.reload();
+  document.body.appendChild(b);
 }
 arrancar();

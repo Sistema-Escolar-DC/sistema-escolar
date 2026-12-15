@@ -7,6 +7,9 @@ Decisiones de fondo en `arquitectura-sistema-escolar.md` del proyecto: Google Sh
 ```
 fuente/compartido/   Código que corre igual en navegador y servidor (se empaqueta para ambos)
   comun.js           Dinero en centavos, ids, fechas, validación de campos, permisos por rol
+  reglas-personal.js Permisos, saldos (5 h = 1 día), llegadas tardías, horarios propios, alertas
+  reglas-academico.js Carga, choques de horario, aulas, reservas, suplencias
+  reglas-agenda.js   Eventos, entregas, avisos, calendario, .ics
   esquema.js         MODULOS: definición declarativa de datos, permisos y cómo se muestran
   fusion.js          Fusión de cambios con conflicto por campo y reloj del servidor
 fuente/servidor/     Apps Script (.gs) → se concatena en dist/apps-script/Codigo.gs
@@ -59,3 +62,14 @@ Agregar una entrada a `MODULOS` en `fuente/compartido/esquema.js` (campos, permi
 - Sheets lee cada hoja completa al sincronizar cambios: cómodo hasta unos 20 000 movimientos al año; después conviene migrar a Postgres detrás de la misma API (`Datos` en el cliente y las acciones `sync` en el servidor son la única interfaz).
 - Aún no hay dispositivos autorizados, cierre de períodos ni correlativos de recibos asignados por el servidor (fase 2).
 - Los cálculos contables (partida doble, saldos) vivirán en el servidor con pruebas automáticas antes de usar dinero real.
+
+## Módulo de personal docente
+
+- **Las reglas viven en `fuente/compartido/reglas-*.js` como funciones puras.** El servidor las exige al guardar (`fuente/servidor/35-37-*.gs`, ganchos `REGLAS_[módulo]`) y la web las usa para avisar antes de enviar. Si una regla cambia, cambia en un solo sitio. El servidor además fija campos derivados (jornada del permiso, minutos de atraso, docente y materia de cada clase, estado «Tarde» de una entrega): lo que envía el cliente en esos campos se ignora.
+- **Esquema:** además de `valida`/`req`, los módulos admiten `unicos` (combinaciones que no se repiten, sin importar mayúsculas), `protegido` (no se elimina un registro que otro módulo usa, en todos los años) y `etiqueta` compuesta. Tipos nuevos: `hora`, `color`, `enlace` (solo https), `horario`.
+- **Qué es anual y qué global:** docentes, plazas, expedientes, tipos de permiso, feriados, materias, plan de estudios, franjas, aulas y comités son globales; permisos, asistencia, secciones, carga, horario, reservas, suplencias, eventos, entregas y avisos son de cada año.
+- **Siembra:** la primera sincronización crea los tipos de permiso, las franjas del horario y, por año, los feriados nacionales (con id fijo: restaurar un respaldo no los duplica). El Director los ajusta.
+- **Generador de horarios** (`fuente/web/js/generador.js`): solo en el navegador, función pura con semilla. Coloca primero lo más restringido, reparte cada materia en días distintos, repara moviendo una clase cuando no cabe y se queda con la mejor de varias variantes. El servidor vuelve a validar cada clase al guardarla, así que un cliente defectuoso no puede crear choques.
+- **Sin dependencias de terceros:** la política de seguridad de la web (`script-src 'self'`) no permite CDN ni `eval`. Por eso los gráficos son SVG propios (`graficos.js`), la calculadora usa un analizador propio (`calculadora.js`) y los reportes se exportan con escritores propios de PDF (Helvetica estándar) y Excel (`exportar.js`). Las pruebas leen de vuelta lo que escriben (CRC del zip, tabla xref del PDF).
+- **Informes:** `informes.js` construye un modelo neutro (títulos, bloques de tabla, firmas) y `exportar.js` lo muestra, lo imprime o lo exporta. Para agregar un informe basta con una entrada en `INFORMES` y un caso en `construirInforme`.
+- **Fuera de alcance por ahora:** importar docentes desde Excel, enviar el expediente por correo, subir archivos a Drive (se guarda un enlace https al archivo) e integrar Google Calendar (se exporta .ics para importarlo).
