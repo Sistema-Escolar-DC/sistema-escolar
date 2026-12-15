@@ -29,6 +29,16 @@ function etiquetaCampo_(mod, k) {
 
 // Combinaciones que no pueden repetirse (mod.unicos). Los valores vacíos no cuentan.
 // Los textos se comparan sin importar mayúsculas ni espacios sobrantes (D-001 = d-001).
+// Nombre legible para el mensaje: el campo de texto de la etiqueta; si son referencias, el nombre del módulo.
+function rotuloBorrar_(mod, fila) {
+  var e = Array.isArray(mod.etiqueta) ? mod.etiqueta : [mod.etiqueta], partes = [];
+  for (var i = 0; i < e.length; i++) {
+    var c = null;
+    for (var j = 0; j < mod.campos.length; j++) if (mod.campos[j].k === e[i]) c = mod.campos[j];
+    if (c && c.t !== 'ref' && fila[e[i]] !== '' && fila[e[i]] !== undefined) partes.push(String(fila[e[i]]));
+  }
+  return partes.length ? '“' + partes.join(' ') + '”' : 'este registro de «' + mod.titulo + '»';
+}
 function claveUnica_(v) { return typeof v === 'string' ? v.trim().toLowerCase() : v; }
 function verificarUnicos_(mod, d, fila) {
   var us = mod.unicos || [];
@@ -92,7 +102,7 @@ function procesarCambio_(ctx, c) {
       if (mod.protegido) {
         var usos = usosDe_(ctx, mod, c.id, c.anio);
         var lista = Object.keys(usos).map(function (t) { return usos[t] + ' en «' + t + '»'; });
-        if (lista.length) throw Err_('DATOS', 'No se puede eliminar “' + (actual[Array.isArray(mod.etiqueta) ? mod.etiqueta[0] : mod.etiqueta] || mod.singular) + '”: todavía se usa (' + lista.join(', ') + '). Márquelo como inactivo en su lugar.');
+        if (lista.length) throw Err_('DATOS', 'No se puede eliminar ' + (rotuloBorrar_(mod, actual)) + ': todavía se usa (' + lista.join(', ') + '). Si ya no se necesita, márquelo como inactivo.');
       }
       if (REGLAS_ELIMINAR_[mod.clave]) REGLAS_ELIMINAR_[mod.clave](ctx, d, actual, Number(c.anio) || 0);
     }

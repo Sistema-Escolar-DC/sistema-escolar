@@ -11,7 +11,7 @@ const menu = [];
 export function defMod(def) {
   modulos.set(def.clave, def);
   if (!def.soloServidor && def.ui && def.ui.seccion) {
-    defMenu(def.ui.seccion, [{ ruta: 'm/' + def.clave, titulo: def.titulo, icono: def.ui.icono, modulo: def.clave }]);
+    defMenu(def.ui.seccion, [{ ruta: 'm/' + def.clave, titulo: def.titulo, icono: def.ui.icono, modulo: def.clave, orden: def.ui.orden }]);
   }
 }
 export function defView(ruta, titulo, render, opciones = {}) {

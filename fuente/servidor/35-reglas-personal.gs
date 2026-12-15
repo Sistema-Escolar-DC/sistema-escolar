@@ -17,9 +17,9 @@ function nuevaFilaSistema_(ctx, campos, id) {
 // Primera vez: tipos de permiso predeterminados. Cada año: feriados propuestos (el Director los ajusta).
 function sembrarPersonal_(ctx, anio) {
   var P = props_();
-  var faltaTipos = !P.SEM_TIPOS;
+  var faltaTipos = !P.SEM_TIPOS, faltaBloques = !P.SEM_BLOQUES;
   var faltaFer = anio >= 2020 && anio <= 2100 && !P['SEM_FER_' + anio] && !!P['ID_ANIO_' + anio];
-  if (!faltaTipos && !faltaFer) return;
+  if (!faltaTipos && !faltaFer && !faltaBloques) return;
   conBloqueo_(function () {
     PROPS_ = null;
     var marcas = {}, n = 0;
@@ -30,6 +30,14 @@ function sembrarPersonal_(ctx, anio) {
         agregarFila_(dt, nuevaFilaSistema_(ctx, { codigo: t.codigo, nombre: t.nombre, limite_dias: t.limite_dias, color: t.color, estado: 'Activo' }, 'tipoperm' + String(t.codigo).toLowerCase())); n++;
       });
       marcas.SEM_TIPOS = '1';
+    }
+    if (!prop_('SEM_BLOQUES')) {
+      var db = cargarMod_(ctx, MODULOS.bloques_horario, 0);
+      BLOQUES_BASE.forEach(function (b) {
+        if (db.filas.some(function (f) { return !f._del && f.turno === b.turno && f.numero === b.numero; })) return;
+        agregarFila_(db, nuevaFilaSistema_(ctx, { turno: b.turno, numero: b.numero, tipo: b.tipo, inicio: b.inicio, fin: b.fin }, 'bloque' + b.turno.slice(0, 3).toLowerCase() + ('0' + b.numero).slice(-2))); n++;
+      });
+      marcas.SEM_BLOQUES = '1';
     }
     if (anio && !prop_('SEM_FER_' + anio) && prop_('ID_ANIO_' + anio)) {
       var df = cargarMod_(ctx, MODULOS.feriados, 0);

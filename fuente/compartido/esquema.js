@@ -11,6 +11,7 @@
 // ui:     { seccion, icono, columnas } solo describe cómo se muestra; el servidor lo ignora.
 // Reglas de negocio (saldos, choques de horario, etc.) viven en reglas-*.js y las aplica el servidor al guardar.
 import { TURNOS, PARTIDAS, TIPOS_ASISTENCIA, NOMBRAMIENTOS, EXP_NIVELES } from './reglas-personal.js';
+import { GRADOS, TIPOS_AULA, TIPOS_BLOQUE, TIPOS_COMITE, CARGOS_COMITE, MOTIVOS_SUPLENCIA } from './reglas-academico.js';
 
 export const TODOS = '*';
 const ADM = ['Director', 'Contador'];
@@ -188,6 +189,171 @@ export const MODULOS = {
     ],
     permisos: { leer: VE_PERSONAL, escribir: REGISTRA, eliminar: ADM },
     ui: { columnas: ['fecha', 'docente', 'tipo', 'hora', 'minutos', 'justificada'] },
+  },
+
+  // ---------------- académico: estructura, carga, horario, aulas, suplencias y comisiones ----------------
+  secciones: {
+    clave: 'secciones', titulo: 'Secciones', singular: 'Sección', ambito: 'a', etiqueta: ['grado', 'seccion', 'turno'], protegido: true,
+    unicos: [['grado', 'seccion', 'turno']],
+    campos: [
+      { k: 'grado', et: 'Grado', t: 'lista', op: GRADOS, req: true },
+      { k: 'seccion', et: 'Sección (A, B…)', t: 'texto', req: true, max: 3, pat: '^[A-Za-z0-9]{1,3}$', patMsg: 'use 1 a 3 letras o números (ej. A)' },
+      { k: 'turno', et: 'Turno', t: 'lista', op: TURNOS, req: true },
+      { k: 'estudiantes', et: 'Estudiantes matriculados', t: 'numero', min: 0, max: 200 },
+      { k: 'tutor', et: 'Docente guía (tutor)', t: 'ref', ref: 'docentes' },
+      { k: 'aula', et: 'Aula fija', t: 'ref', ref: 'aulas' },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Activa', 'Inactiva'], def: 'Activa', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { seccion: 'Académico', orden: 10, icono: 'grupo', columnas: ['grado', 'seccion', 'turno', 'estudiantes', 'tutor', 'aula', 'estado'] },
+  },
+  materias: {
+    clave: 'materias', titulo: 'Materias', singular: 'Materia', ambito: 'g', etiqueta: 'nombre', protegido: true, unicos: [['nombre']],
+    campos: [
+      { k: 'nombre', et: 'Nombre', t: 'texto', req: true, max: 80 },
+      { k: 'abreviatura', et: 'Abreviatura', t: 'texto', max: 8 },
+      { k: 'color', et: 'Color en el horario', t: 'color', def: '#2a78d6', req: true },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Activa', 'Inactiva'], def: 'Activa', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { seccion: 'Académico', orden: 11, icono: 'libro', columnas: ['nombre', 'abreviatura', 'color', 'estado'] },
+  },
+  plan_estudios: {
+    clave: 'plan_estudios', titulo: 'Plan de estudios', singular: 'Materia del plan', ambito: 'g', etiqueta: ['grado', 'materia'],
+    unicos: [['grado', 'materia']],
+    campos: [
+      { k: 'grado', et: 'Grado', t: 'lista', op: GRADOS, req: true },
+      { k: 'materia', et: 'Materia', t: 'ref', ref: 'materias', req: true },
+      { k: 'horas_semana', et: 'Horas por semana', t: 'numero', min: 1, max: 20, req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { seccion: 'Académico', orden: 12, icono: 'grid', columnas: ['grado', 'materia', 'horas_semana'] },
+  },
+  bloques_horario: {
+    clave: 'bloques_horario', titulo: 'Franjas del horario', singular: 'Franja', ambito: 'g', etiqueta: ['turno', 'numero'], protegido: true,
+    unicos: [['turno', 'numero']],
+    campos: [
+      { k: 'turno', et: 'Turno', t: 'lista', op: TURNOS, req: true },
+      { k: 'numero', et: 'Número (orden)', t: 'numero', min: 1, max: 20, req: true },
+      { k: 'tipo', et: 'Tipo', t: 'lista', op: TIPOS_BLOQUE, def: 'Clase', req: true },
+      { k: 'inicio', et: 'Inicio', t: 'hora', req: true },
+      { k: 'fin', et: 'Fin', t: 'hora', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { seccion: 'Académico', orden: 13, icono: 'reloj', columnas: ['turno', 'numero', 'tipo', 'inicio', 'fin'] },
+  },
+  aulas: {
+    clave: 'aulas', titulo: 'Aulas y espacios', singular: 'Aula', ambito: 'g', etiqueta: 'nombre', protegido: true, unicos: [['nombre']],
+    campos: [
+      { k: 'nombre', et: 'Nombre', t: 'texto', req: true, max: 60 },
+      { k: 'tipo', et: 'Tipo', t: 'lista', op: TIPOS_AULA, def: 'Aula', req: true },
+      { k: 'capacidad', et: 'Capacidad (personas)', t: 'numero', min: 0, max: 500 },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Activa', 'Inactiva'], def: 'Activa', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['nombre', 'tipo', 'capacidad', 'estado'] },
+  },
+  carga: {
+    clave: 'carga', titulo: 'Carga académica', singular: 'Carga', ambito: 'a', etiqueta: ['seccion', 'materia'], protegido: true,
+    unicos: [['seccion', 'materia']],
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'seccion', et: 'Sección', t: 'ref', ref: 'secciones', req: true },
+      { k: 'materia', et: 'Materia', t: 'ref', ref: 'materias', req: true },
+      { k: 'horas', et: 'Horas por semana', t: 'numero', min: 1, max: 20, req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['docente', 'seccion', 'materia', 'horas'] },
+  },
+  no_disponible: {
+    clave: 'no_disponible', titulo: 'Disponibilidad de docentes', singular: 'Franja no disponible', ambito: 'a', etiqueta: ['docente', 'dia'],
+    unicos: [['docente', 'dia', 'bloque']],
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'dia', et: 'Día (1 = lunes … 5 = viernes)', t: 'numero', min: 1, max: 5, req: true },
+      { k: 'bloque', et: 'Franja', t: 'ref', ref: 'bloques_horario', req: true },
+      { k: 'motivo', et: 'Motivo', t: 'texto', max: 120 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { seccion: 'Académico', orden: 25, icono: 'permiso', columnas: ['docente', 'dia', 'bloque', 'motivo'] },
+  },
+  clases: {
+    clave: 'clases', titulo: 'Horario de clases', singular: 'Clase', ambito: 'a', etiqueta: ['seccion', 'dia'],
+    campos: [
+      { k: 'seccion', et: 'Sección', t: 'ref', ref: 'secciones', req: true },
+      { k: 'dia', et: 'Día (1 = lunes … 5 = viernes)', t: 'numero', min: 1, max: 5, req: true },
+      { k: 'bloque', et: 'Franja', t: 'ref', ref: 'bloques_horario', req: true },
+      { k: 'carga', et: 'Carga académica', t: 'ref', ref: 'carga', req: true },
+      { k: 'aula', et: 'Aula', t: 'ref', ref: 'aulas' },
+      { k: 'docente', et: 'Docente (lo fija el servidor)', t: 'ref', ref: 'docentes' },
+      { k: 'materia', et: 'Materia (la fija el servidor)', t: 'ref', ref: 'materias' },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['seccion', 'dia', 'bloque', 'materia', 'docente'] },
+  },
+  reservas: {
+    clave: 'reservas', titulo: 'Reservas de aulas', singular: 'Reserva', ambito: 'a', etiqueta: ['aula', 'fecha'],
+    campos: [
+      { k: 'aula', et: 'Aula o espacio', t: 'ref', ref: 'aulas', req: true },
+      { k: 'fecha', et: 'Fecha', t: 'fecha', req: true },
+      { k: 'inicio', et: 'Desde', t: 'hora', req: true },
+      { k: 'fin', et: 'Hasta', t: 'hora', req: true },
+      { k: 'responsable', et: 'Responsable', t: 'ref', ref: 'docentes' },
+      { k: 'motivo', et: 'Motivo o actividad', t: 'texto', req: true, max: 150 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: REGISTRA },
+    ui: { columnas: ['fecha', 'aula', 'inicio', 'fin', 'responsable', 'motivo'] },
+  },
+  suplencias: {
+    clave: 'suplencias', titulo: 'Suplencias', singular: 'Suplencia', ambito: 'a', etiqueta: ['fecha', 'suplente'],
+    unicos: [['fecha', 'clase']],
+    campos: [
+      { k: 'fecha', et: 'Fecha', t: 'fecha', req: true },
+      { k: 'clase', et: 'Clase que se cubre', t: 'ref', ref: 'clases', req: true },
+      { k: 'ausente', et: 'Docente que falta (lo fija el servidor)', t: 'ref', ref: 'docentes' },
+      { k: 'suplente', et: 'Docente suplente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'motivo', et: 'Motivo', t: 'lista', op: MOTIVOS_SUPLENCIA, def: 'Permiso', req: true },
+      { k: 'obs', et: 'Observación', t: 'textoLargo', max: 300 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: REGISTRA, eliminar: REGISTRA },
+    ui: { columnas: ['fecha', 'ausente', 'suplente', 'motivo'] },
+  },
+  comites: {
+    clave: 'comites', titulo: 'Comités, comisiones y cargos', singular: 'Comité', ambito: 'g', etiqueta: 'nombre', protegido: true, unicos: [['nombre']],
+    campos: [
+      { k: 'nombre', et: 'Nombre', t: 'texto', req: true, max: 100 },
+      { k: 'tipo', et: 'Tipo', t: 'lista', op: TIPOS_COMITE, def: 'Comité', req: true },
+      { k: 'funciones', et: 'Funciones o descripción', t: 'textoLargo', max: 500 },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Activo', 'Inactivo'], def: 'Activo', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['nombre', 'tipo', 'estado'] },
+  },
+  comite_integrantes: {
+    clave: 'comite_integrantes', titulo: 'Integrantes de comités', singular: 'Integrante', ambito: 'a', etiqueta: ['comite', 'docente'],
+    unicos: [['comite', 'docente']],
+    campos: [
+      { k: 'comite', et: 'Comité, comisión o cargo', t: 'ref', ref: 'comites', req: true },
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'cargo', et: 'Cargo dentro del comité', t: 'lista', op: CARGOS_COMITE, def: 'Miembro', req: true },
+      { k: 'obs', et: 'Observación', t: 'texto', max: 200 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['comite', 'docente', 'cargo'] },
+  },
+  vigilancia: {
+    clave: 'vigilancia', titulo: 'Turnos de vigilancia', singular: 'Turno de vigilancia', ambito: 'a', etiqueta: ['dia', 'lugar'],
+    unicos: [['docente', 'dia', 'turno', 'lugar']],
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'turno', et: 'Turno', t: 'lista', op: TURNOS, req: true },
+      { k: 'dia', et: 'Día (1 = lunes … 5 = viernes)', t: 'numero', min: 1, max: 5, req: true },
+      { k: 'lugar', et: 'Lugar (patio, entrada, pasillo…)', t: 'texto', req: true, max: 60 },
+      { k: 'inicio', et: 'Desde', t: 'hora' },
+      { k: 'fin', et: 'Hasta', t: 'hora' },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['docente', 'turno', 'dia', 'lugar', 'inicio', 'fin'] },
   },
 
   // Módulos que solo toca el servidor: nunca viajan por la sincronización.

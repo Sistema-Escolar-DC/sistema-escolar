@@ -12,6 +12,11 @@ import './vistas-inicio.js';
 import './vistas-docentes.js';
 import './vistas-permisos.js';
 import './vistas-asistencia.js';
+import './vistas-carga.js';
+import './vistas-horario.js';
+import './vistas-aulas.js';
+import './vistas-suplencias.js';
+import './vistas-comisiones.js';
 
 for (const k of Object.keys(MODULOS)) defMod(MODULOS[k]);
 
@@ -145,7 +150,7 @@ function armarMarco() {
   $('#sideName').textContent = p.config.escuela_nombre;
   const items = itemsMenu().filter(visible);
   $('#nav').innerHTML = ORDEN.map((sec) => {
-    const its = items.filter((i) => i.seccion === sec);
+    const its = items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50));
     return its.length ? `<div class="sec">${esc(sec)}</div>` + its.map((i) => `<button data-ruta="${i.ruta}">${icono(i.icono || 'etiqueta')}<span>${esc(i.titulo)}</span></button>`).join('') : '';
   }).join('');
   $$('#nav button').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });

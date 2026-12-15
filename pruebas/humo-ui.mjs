@@ -114,6 +114,53 @@ try {
   await pag.waitForFunction(() => /Expediente/.test(document.querySelector('#view').textContent));
   await pag.screenshot({ path: '/tmp/humo-p5-expediente.png' });
 
+  paso('académico: materias, sección, plan, carga, horario automático, aulas y suplencias');
+  const nuevoGenerico = async (ruta, campos) => {
+    await pag.click(`#nav [data-ruta="${ruta}"]`);
+    await pag.click('[data-nuevo]');
+    for (const [k, v] of Object.entries(campos)) {
+      const el = pag.locator('#f_' + k);
+      if ((await el.evaluate((n) => n.tagName)) === 'SELECT') await el.selectOption({ label: v }); else await el.fill(String(v));
+    }
+    await pag.click('.modal [data-guardar]');
+    await pag.waitForSelector('.modal', { state: 'detached' });
+  };
+  await nuevoGenerico('m/materias', { nombre: 'Matemática', abreviatura: 'MAT' });
+  await nuevoGenerico('m/materias', { nombre: 'Lenguaje', abreviatura: 'LEN' });
+  await nuevoGenerico('m/secciones', { grado: '7.º', seccion: 'A', turno: 'Matutino' });
+  await nuevoGenerico('m/plan_estudios', { grado: '7.º', materia: 'Matemática', horas_semana: 3 });
+  await nuevoGenerico('m/plan_estudios', { grado: '7.º', materia: 'Lenguaje', horas_semana: 2 });
+  await pag.waitForFunction(() => /Sincronizado/.test(document.querySelector('#sync').textContent));
+  await pag.click('#nav [data-ruta="carga"]');
+  await pag.waitForSelector('select[data-s]');
+  const sels = pag.locator('select[data-s]');
+  assert.equal(await sels.count(), 2, 'una celda por materia del plan');
+  for (let i = 0; i < 2; i++) { await sels.nth(i).selectOption({ index: 1 }); await pag.waitForFunction((n) => document.querySelectorAll('select[data-s]')[n].value, i); }
+  await pag.waitForFunction(() => document.querySelectorAll('select[data-s]').length === 2 && [...document.querySelectorAll('select[data-s]')].every((s) => s.value));
+  await pag.screenshot({ path: '/tmp/humo-g2-carga.png' });
+  await pag.click('#nav [data-ruta="horario"]');
+  await pag.waitForSelector('table.hgrid');
+  await pag.click('[data-gen]');
+  await pag.waitForFunction(() => /5 hora\(s\) colocada\(s\)/.test(document.querySelector('#gbody').textContent));
+  await pag.click('[data-aplicar]');
+  await pag.waitForSelector('.hcell');
+  await pag.waitForFunction(() => document.querySelectorAll('.hcell').length === 5);
+  await pag.waitForFunction(() => /Sincronizado/.test(document.querySelector('#sync').textContent));
+  await pag.screenshot({ path: '/tmp/humo-g2-horario.png' });
+  await pag.click('[data-tab="conf"]');
+  assert.match(await pag.textContent('#view'), /No hay choques/);
+  await pag.click('#nav [data-ruta="aulas"]');
+  await pag.waitForSelector('[data-fecha]');
+  await pag.click('[data-tab="aulas"]'); await pag.click('[data-aula-nueva]');
+  await pag.fill('#f_nombre', 'Laboratorio'); await pag.click('.modal [data-guardar]');
+  await pag.waitForFunction(() => /Laboratorio/.test(document.querySelector('#view').textContent));
+  await pag.screenshot({ path: '/tmp/humo-g2-aulas.png' });
+  await pag.click('#nav [data-ruta="suplencias"]');
+  await pag.waitForSelector('[data-fecha]');
+  await pag.click('#nav [data-ruta="comisiones"]');
+  await pag.waitForFunction(() => /Cree el primero/.test(document.querySelector('#view').textContent));
+  await pag.screenshot({ path: '/tmp/humo-g2-comisiones.png' });
+
   paso('crear usuario Consulta y entrar con él');
   await pag.click('#nav [data-ruta="usuarios"]');
   await pag.click('[data-nuevo]');
