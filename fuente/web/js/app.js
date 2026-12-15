@@ -7,6 +7,7 @@ import { Sincronizador } from './sincronizacion.js';
 import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
+import { pintarInsignia, abrirNovedades } from './novedades.js';
 import './vistas.js';
 import './vistas-inicio.js';
 import './vistas-docentes.js';
@@ -167,6 +168,7 @@ function armarMarco() {
   $('#uRole').textContent = p.usuario.rol;
   $('#sideFoot').textContent = 'Versión ' + document.querySelector('meta[name=app-version]').content;
   pintarEstado(sync.estado);
+  pintarInsignia();
 }
 
 function pintarEstado(e) {
@@ -216,6 +218,7 @@ async function arrancar() {
   bus.on('rechazos', (r) => toast(r.rechazos ? `${r.rechazos} cambio(s) no se guardaron. Vea Mi cuenta.` : `Se conservó el valor del servidor en ${r.conflictos} campo(s) que otra persona cambió antes. Vea Mi cuenta.`, 'err', 9000));
   $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
   $('#logoutBtn').onclick = salir;
+  $('#newBtn').onclick = abrirNovedades;
   $('#side').addEventListener('click', (e) => { if (e.target.closest('#nav button')) $('#side').classList.remove('open'); });
 
   if (Sesion.perfil() && !Sesion.vencida()) {          // sesión guardada: entra aunque no haya internet

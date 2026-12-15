@@ -1601,7 +1601,7 @@ function fusionar(actual, cambio, ahora, usuarioId) {
 // ============================================================================
 
 var API_VERSION = 1;
-var SERVIDOR_VERSION = '0.1.0+92826af6';
+var SERVIDOR_VERSION = '0.2.0+ea26b9b7';
 var DIAS_TOKEN = 14;               // duración de la sesión
 var MAX_CAMBIOS = 200;             // cambios por sincronización
 var LIMITE_FILAS = 1500;           // filas por respuesta (el cliente pide más si hace falta)
