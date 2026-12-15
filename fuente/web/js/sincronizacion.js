@@ -61,7 +61,7 @@ export class Sincronizador {
         try {
           r = await this.api('sync', {
             anio, desde,
-            cambios: lote.map(({ opid, mod, anio: a, id, campos, eliminar, base }) => ({ opid, mod, anio: a || undefined, id, campos, eliminar, base })),
+            cambios: lote.map(({ opid, mod, anio: a, id, campos, eliminar, base, motivo }) => ({ opid, mod, anio: a || undefined, id, campos, eliminar, base, motivo })),
           });
         } finally { lote.forEach((i) => this.alm.enVuelo.delete(i.opid)); }
 

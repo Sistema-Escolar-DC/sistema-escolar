@@ -16,6 +16,68 @@ function verificarRefs_(ctx, mod, valores, anio) {
   }
 }
 
+// Reglas de negocio por módulo (se registran en 35-reglas-*.gs). Cada una recibe
+//   (ctx, d, fila, actual, anio, info)  con info = { nuevo, cambios }
+// y lanza Err_('DATOS', mensaje) si no se debe guardar. Puede devolver { campo: valor } para completar campos derivados.
+var REGLAS_ = {};
+var REGLAS_ELIMINAR_ = {};
+
+function etiquetaCampo_(mod, k) {
+  for (var i = 0; i < mod.campos.length; i++) if (mod.campos[i].k === k) return mod.campos[i].et || k;
+  return k;
+}
+
+// Combinaciones que no pueden repetirse (mod.unicos). Los valores vacíos no cuentan.
+// Los textos se comparan sin importar mayúsculas ni espacios sobrantes (D-001 = d-001).
+// Nombre legible para el mensaje: el campo de texto de la etiqueta; si son referencias, el nombre del módulo.
+function rotuloBorrar_(mod, fila) {
+  var e = Array.isArray(mod.etiqueta) ? mod.etiqueta : [mod.etiqueta], partes = [];
+  for (var i = 0; i < e.length; i++) {
+    var c = null;
+    for (var j = 0; j < mod.campos.length; j++) if (mod.campos[j].k === e[i]) c = mod.campos[j];
+    if (c && c.t !== 'ref' && fila[e[i]] !== '' && fila[e[i]] !== undefined) partes.push(String(fila[e[i]]));
+  }
+  return partes.length ? '“' + partes.join(' ') + '”' : 'este registro de «' + mod.titulo + '»';
+}
+function claveUnica_(v) { return typeof v === 'string' ? v.trim().toLowerCase() : v; }
+function verificarUnicos_(mod, d, fila) {
+  var us = mod.unicos || [];
+  for (var u = 0; u < us.length; u++) {
+    var combo = us[u], vacio = false;
+    for (var k = 0; k < combo.length; k++) if (fila[combo[k]] === '' || fila[combo[k]] === null || fila[combo[k]] === undefined) vacio = true;
+    if (vacio) continue;
+    for (var i = 0; i < d.filas.length; i++) {
+      var o = d.filas[i];
+      if (o._del || o._id === fila._id) continue;
+      var igual = true;
+      for (var j = 0; j < combo.length; j++) if (claveUnica_(o[combo[j]]) !== claveUnica_(fila[combo[j]])) { igual = false; break; }
+      if (igual) throw Err_('DATOS', 'Ya existe un registro con ' + combo.map(function (x) { return etiquetaCampo_(mod, x).toLowerCase(); }).join(' + ') + ' igual.');
+    }
+  }
+}
+
+// ¿Algún otro módulo todavía usa este registro? (módulos con protegido: true no se eliminan mientras tengan uso)
+function usosDe_(ctx, mod, id, anio) {
+  var usos = {};
+  var anios = mod.ambito === 'a' ? [Number(anio)] : listarAnios_();
+  Object.keys(MODULOS).forEach(function (k) {
+    var m = MODULOS[k];
+    if (m.soloServidor || m.clave === mod.clave) return;
+    var cs = m.campos.filter(function (c) { return c.t === 'ref' && c.ref === mod.clave; });
+    if (!cs.length) return;
+    if (mod.ambito === 'a' && m.ambito !== 'a') return;
+    var buckets = m.ambito === 'g' ? [0] : anios;
+    buckets.forEach(function (a) {
+      var dd = cargarMod_(ctx, m, a);
+      dd.filas.forEach(function (f) {
+        if (f._del) return;
+        for (var i = 0; i < cs.length; i++) if (f[cs[i].k] === id) { usos[m.titulo] = (usos[m.titulo] || 0) + 1; return; }
+      });
+    });
+  });
+  return usos;
+}
+
 function procesarCambio_(ctx, c) {
   var opid = c && typeof c.opid === 'string' ? c.opid : '';
   try {
@@ -36,6 +98,14 @@ function procesarCambio_(ctx, c) {
       if (v.errores.length) throw Err_('DATOS', v.errores.map(function (e) { return e.mensaje; }).join('; '));
       verificarRefs_(ctx, mod, v.valores, c.anio);
     }
+    if (c.eliminar && actual && !actual._del) {
+      if (mod.protegido) {
+        var usos = usosDe_(ctx, mod, c.id, c.anio);
+        var lista = Object.keys(usos).map(function (t) { return usos[t] + ' en «' + t + '»'; });
+        if (lista.length) throw Err_('DATOS', 'No se puede eliminar ' + (rotuloBorrar_(mod, actual)) + ': todavía se usa (' + lista.join(', ') + '). Si ya no se necesita, márquelo como inactivo.');
+      }
+      if (REGLAS_ELIMINAR_[mod.clave]) REGLAS_ELIMINAR_[mod.clave](ctx, d, actual, Number(c.anio) || 0);
+    }
     var r = fusionar(actual, { campos: v ? v.valores : {}, eliminar: !!c.eliminar, base: c.base }, ts_(ctx), ctx.usuario._id);
     if (r.estado === 'rechazado') throw Err_('DATOS', r.mensaje);
 
@@ -46,13 +116,27 @@ function procesarCambio_(ctx, c) {
       if (full.errores.length) throw Err_('DATOS', full.errores.map(function (e) { return e.mensaje; }).join('; '));
     }
 
+    if (r.estado === 'creado' || r.aplicados.length) {
+      r.fila._id = actual ? actual._id : c.id;
+      verificarUnicos_(mod, d, r.fila);
+      var regla = REGLAS_[mod.clave];
+      if (regla) {
+        var derivados = regla(ctx, d, r.fila, actual, Number(c.anio) || 0, { nuevo: r.estado === 'creado', cambios: r.aplicados });
+        for (var dk in derivados || {}) {
+          if (r.fila[dk] !== derivados[dk]) { r.fila[dk] = derivados[dk]; r.fila._cv[dk] = ts_(ctx); if (r.despues) r.despues[dk] = derivados[dk]; }
+        }
+      }
+    }
+
     if (r.estado === 'creado') {
       r.fila._id = c.id; r.fila._creado = ahoraLocal_(ts_(ctx));
       agregarFila_(d, r.fila);
       bit_(ctx, 'crear', mod.clave, c.id, r.despues);
     } else if (r.estado === 'eliminado') {
       reemplazarFila_(d, r.fila);
-      bit_(ctx, 'eliminar', mod.clave, c.id, null);
+      var snap = {};
+      for (var sk = 0; sk < mod.campos.length; sk++) snap[mod.campos[sk].k] = actual[mod.campos[sk].k];
+      bit_(ctx, 'eliminar', mod.clave, c.id, { motivo: typeof c.motivo === 'string' ? c.motivo.slice(0, 200) : '', registro: snap });
     } else if (r.aplicados.length) {
       reemplazarFila_(d, r.fila);
       var det = {};
@@ -78,6 +162,7 @@ function accionSync_(ctx, p) {
   if (cambios.length > MAX_CAMBIOS) throw Err_('DATOS', 'Demasiados cambios en una sincronización (máximo ' + MAX_CAMBIOS + ').');
   var anio = Number(p.anio) || 0;
   var resultados = [];
+  sembrarPersonal_(ctx, anio);
   if (cambios.length) {
     conBloqueo_(function () {
       PROPS_ = null;
@@ -142,6 +227,9 @@ function accionConfigGuardar_(ctx, p) {
   var filas = [];
   CONFIG_CLAVES.forEach(function (c) {
     var v = c.k in datos ? String(datos[c.k]).trim().slice(0, 200) : actual[c.k];
+    if (v !== '' && c.t === 'hora' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw Err_('DATOS', c.et + ': use el formato HH:MM (ej. 07:30).');
+    if (v !== '' && c.t === 'numero' && !(Number(v.replace(',', '.')) >= 0 && Number(v.replace(',', '.')) <= 1000)) throw Err_('DATOS', c.et + ': escriba un número (0 o más).');
+    if (v !== '' && c.t === 'lista' && c.op.indexOf(v) < 0) throw Err_('DATOS', c.et + ': opción no válida.');
     filas.push([c.k, v]);
   });
   conBloqueo_(function () { h.getRange(1, 1, filas.length, 2).setValues(filas); });

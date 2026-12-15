@@ -8,6 +8,20 @@ import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
 import './vistas.js';
+import './vistas-inicio.js';
+import './vistas-docentes.js';
+import './vistas-permisos.js';
+import './vistas-asistencia.js';
+import './vistas-carga.js';
+import './vistas-horario.js';
+import './vistas-aulas.js';
+import './vistas-suplencias.js';
+import './vistas-comisiones.js';
+import './vistas-calendario.js';
+import './vistas-entregas.js';
+import './vistas-estadisticas.js';
+import './vistas-calculadoras.js';
+import './vistas-reportes.js';
 
 for (const k of Object.keys(MODULOS)) defMod(MODULOS[k]);
 
@@ -27,7 +41,7 @@ const app = {
 let limpieza = null;
 
 // ---------------------------------------------------------------- acceso
-const ORDEN = ['Principal', 'Catálogos', 'Administración', 'Cuenta'];
+const ORDEN = ['Principal', 'Personal', 'Académico', 'Agenda', 'Análisis', 'Catálogos', 'Administración', 'Cuenta'];
 const urlCorta = (u) => (u.length > 46 ? u.slice(0, 30) + '…' + u.slice(-12) : u);
 
 function cajaAcceso(html) {
@@ -141,7 +155,7 @@ function armarMarco() {
   $('#sideName').textContent = p.config.escuela_nombre;
   const items = itemsMenu().filter(visible);
   $('#nav').innerHTML = ORDEN.map((sec) => {
-    const its = items.filter((i) => i.seccion === sec);
+    const its = items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50));
     return its.length ? `<div class="sec">${esc(sec)}</div>` + its.map((i) => `<button data-ruta="${i.ruta}">${icono(i.icono || 'etiqueta')}<span>${esc(i.titulo)}</span></button>`).join('') : '';
   }).join('');
   $$('#nav button').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });
@@ -172,6 +186,7 @@ async function render() {
   if (!Sesion.perfil() || $('#app').classList.contains('hidden')) return;
   if (limpieza) { limpieza(); limpieza = null; }
   const r = location.hash.replace(/^#\/?/, '') || 'inicio';
+  const [ruta, ...partes] = r.split('/');   // una pantalla puede recibir parámetros: #/expediente/<id>
   const vista = $('#view');
   vista.innerHTML = '';
   const cont = document.createElement('div');   // contenedor nuevo por pantalla: no se acumulan eventos de pantallas anteriores
@@ -181,11 +196,11 @@ async function render() {
     const mod = MODULOS[r.slice(2)];
     if (mod && !mod.soloServidor && Sesion.puede(mod.clave, 'leer')) { titulo = mod.titulo; fn = () => renderLista(app, mod, cont); }
   } else {
-    const v = vistaDe(r);
-    if (v && (!v.roles || v.roles.includes(Sesion.rol()))) { titulo = v.titulo; fn = () => v.render(cont, app); }
+    const v = vistaDe(ruta);
+    if (v && (!v.roles || v.roles.includes(Sesion.rol())) && (!v.modulo || Sesion.puede(v.modulo, 'leer'))) { titulo = v.titulo; fn = () => v.render(cont, app, partes); }
   }
   $('#vTitle').textContent = titulo;
-  $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.ruta === r));
+  $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.ruta === (r.startsWith('m/') ? r : ruta)));
   if (!fn) { cont.innerHTML = '<div class="alert warn">No tiene acceso a esta sección o no existe.</div>'; return; }
   try { limpieza = (await fn()) || null; }
   catch (e) { console.error(e); cont.innerHTML = `<div class="alert bad">No se pudo mostrar esta pantalla: ${esc(e.message)}</div>`; }
