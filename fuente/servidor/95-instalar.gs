@@ -64,7 +64,8 @@ function instalarRespaldoDiario() {
 // Recuperación si se olvida la contraseña del Director (solo quien edita el proyecto de Apps Script puede hacerlo).
 // 1) En Configuración del proyecto > Propiedades de la secuencia de comandos, agregue:
 //      RESET_USUARIO = el usuario    RESET_CLAVE = la nueva contraseña (mínimo 8 caracteres)
-// 2) Ejecute esta función. Las dos propiedades se borran solas al terminar.
+//    Opcional: RESET_CORREO = el correo donde recibirá códigos de recuperación ("Olvidé mi contraseña").
+// 2) Ejecute esta función. Las propiedades se borran solas al terminar; también levanta el bloqueo por intentos fallidos.
 function restablecerClave() {
   PROPS_ = null;
   var nombre = String(prop_('RESET_USUARIO')).trim().toLowerCase();
@@ -75,15 +76,18 @@ function restablecerClave() {
     var f = buscarUsuario_(ctx, nombre);
     if (!f) throw Err_('DATOS', 'No existe el usuario ' + nombre);
     validarClave_(clave, nombre);
+    var correo = leerCorreo_(prop_('RESET_CORREO'));
     var d = usuariosDe_(ctx);
     var n = Object.assign({}, f);
+    if (correo) n.correo = correo;
     n.sal = aleatorio_(24); n.hash = hashClave_(clave, n.sal); n.activo = true;
     n.version_sesion = (Number(f.version_sesion) || 1) + 1; n._upd_srv = ts_(ctx);
     reemplazarFila_(d, n);
     volcar_(ctx);
   });
   var P = PropertiesService.getScriptProperties();
-  P.deleteProperty('RESET_USUARIO'); P.deleteProperty('RESET_CLAVE');
+  P.deleteProperty('RESET_USUARIO'); P.deleteProperty('RESET_CLAVE'); P.deleteProperty('RESET_CORREO');
+  CacheService.getScriptCache().remove('fallos:' + nombre);
   bit_(ctx, 'clave_restablecida', 'usuarios', '', { usuario: nombre }, { usuario: 'editor de Apps Script' });
   volcarBitacora_(ctx);
   Logger.log('Contraseña restablecida para ' + nombre + '. Ya puede iniciar sesión.');

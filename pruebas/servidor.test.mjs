@@ -313,3 +313,153 @@ test('recuperación: el dueño del script restablece una contraseña olvidada', 
   const nuevo = entrar('diego', 'NuevaClave#99');
   assert.ok(s.llamar({ accion: 'bitacora.listar', token: nuevo.token }).eventos.some((e) => e.accion === 'clave_restablecida'));
 });
+
+// ---------- recuperación de contraseña por correo ----------
+function conCorreo(usuario = 'ana', correo = 'ana@escuela.test') {
+  const t = preparar();
+  const r = t.s.llamar({ accion: 'usuarios.guardar', token: t.dir.token, usuario, nombre: 'Ana López', rol: 'Tesorero', clave: CLAVE, correo });
+  assert.equal(r.ok, true, r.mensaje);
+  const codigoDe = () => /\n\s+(\d{8})\n/.exec(t.s.sim.correos.at(-1).body)[1];
+  return { ...t, codigoDe, pedir: (u = usuario) => t.s.llamar({ accion: 'clave.recuperar', usuario: u }) };
+}
+const acciones = (s) => {
+  const h = s.hoja(s.sim.props.ID_GLOBAL, 'bitacora');
+  return h.datos.slice(1).map((f) => f[h.datos[0].indexOf('accion')]);
+};
+
+test('recuperar: envía un código de 8 dígitos, guarda solo su hash y cambia la contraseña una sola vez', () => {
+  const { s, entrar, pedir, codigoDe } = conCorreo();
+  const antes = s.sim.correos.length;
+  const r = pedir();
+  assert.equal(r.ok, true);
+  assert.equal(s.sim.correos.length, antes + 1);
+  const mail = s.sim.correos.at(-1);
+  assert.equal(mail.to, 'ana@escuela.test');
+  const codigo = codigoDe();
+  assert.match(codigo, /^\d{8}$/);
+  assert.ok(![...s.sim.cache.values()].some((v) => v.includes(codigo)), 'el código no se guarda en claro');
+  assert.ok(!JSON.stringify(s.hoja(s.sim.props.ID_GLOBAL, 'usuarios').datos).includes(codigo));
+  // código equivocado
+  const mal = s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo: '00000000', nueva: 'NuevaClave#9' });
+  assert.equal(mal.ok, false); assert.equal(mal.codigo, 'CODIGO');
+  // política de contraseña
+  assert.equal(s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo, nueva: 'corta' }).codigo, 'DATOS');
+  const sesionVieja = entrar('ana');
+  const ok = s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo, nueva: 'NuevaClave#9' });
+  assert.equal(ok.ok, true); assert.equal(ok.restablecida, true); assert.ok(!('token' in ok));
+  assert.equal(entrar('ana', 'NuevaClave#9').ok, true);
+  assert.equal(entrar('ana', CLAVE).ok, false, 'la contraseña vieja ya no sirve');
+  assert.equal(s.llamar({ accion: 'sesion', token: sesionVieja.token }).codigo, 'SESION', 'cierra las sesiones abiertas');
+  // un solo uso
+  assert.equal(s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo, nueva: 'OtraClave#77' }).codigo, 'CODIGO');
+  assert.equal(s.sim.correos.at(-1).subject, 'Su contraseña fue cambiada', 'avisa el cambio por correo');
+  const a = acciones(s);
+  for (const x of ['clave_recuperar_enviado', 'clave_recuperar_fallido', 'clave_recuperada']) assert.ok(a.includes(x), 'falta ' + x);
+});
+
+test('recuperar: no revela si el usuario existe y no envía correo a quien no corresponde', () => {
+  const { s, pedir, crearUsuario } = conCorreo();
+  crearUsuario('sincorreo', 'Consulta');
+  const antes = s.sim.correos.length;
+  const real = pedir('ana'), falso = pedir('fantasma'), sin = pedir('sincorreo');
+  assert.deepEqual(falso, real);
+  assert.deepEqual(sin, real);
+  assert.equal(s.sim.correos.length, antes + 1, 'solo el usuario con correo recibe el código');
+  const m1 = s.llamar({ accion: 'clave.restablecer', usuario: 'fantasma', codigo: '12345678', nueva: 'NuevaClave#9' });
+  const m2 = s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo: '12345678', nueva: 'NuevaClave#9' });
+  assert.equal(m1.mensaje, m2.mensaje, 'mismo mensaje exista o no el usuario');
+  assert.equal(s.llamar({ accion: 'clave.recuperar', usuario: '' }).codigo, 'DATOS');
+});
+
+test('recuperar: acepta el correo si identifica a una sola persona', () => {
+  const { s, pedir, codigoDe } = conCorreo();
+  pedir('ANA@escuela.test');
+  assert.equal(s.llamar({ accion: 'clave.restablecer', usuario: 'ana@escuela.test', codigo: codigoDe(), nueva: 'NuevaClave#9' }).ok, true);
+});
+
+test('recuperar: límites de pedidos y de intentos, y vencimiento', () => {
+  const { s, pedir, codigoDe } = conCorreo();
+  pedir();
+  const n = s.sim.correos.length;
+  pedir();   // dentro del minuto de espera
+  assert.equal(s.sim.correos.length, n, 'el mismo usuario no puede pedir otro código al instante');
+  // intentos: tras 5 fallos el código muere aunque después se acierte
+  const codigo = codigoDe();
+  for (let i = 0; i < 5; i++) assert.equal(s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo: '11111111', nueva: 'NuevaClave#9' }).codigo, 'CODIGO');
+  assert.equal(s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo, nueva: 'NuevaClave#9' }).codigo, 'CODIGO', 'código agotado');
+  // por hora: máximo 3 por usuario (se salta la espera de 1 minuto limpiando su marca)
+  const pedirSinEspera = () => { s.sim.cache.delete('recesp:ana'); s.llamar({ accion: 'clave.recuperar', usuario: 'ana' }); };
+  const antes = s.sim.correos.length;
+  for (let i = 0; i < 6; i++) pedirSinEspera();
+  assert.equal(s.sim.correos.length - antes, 2, 'tope de 3 pedidos por hora (ya había 1)');
+  // vencimiento
+  const t = conCorreo('luis', 'luis@escuela.test');
+  t.pedir();
+  const codigoLuis = t.codigoDe();
+  t.s.ejecutar('Date.now = (function (f) { return function () { return f() + 16 * 60000; }; })(Date.now)');   // el reloj del servidor avanza 16 minutos
+  assert.equal(t.s.llamar({ accion: 'clave.restablecer', usuario: 'luis', codigo: codigoLuis, nueva: 'NuevaClave#9' }).codigo, 'CODIGO');
+});
+
+test('recuperar: no gasta la reserva de cuota de correos de la escuela', () => {
+  const { s, pedir } = conCorreo();
+  s.sim.cuota = 20;
+  const antes = s.sim.correos.length;
+  pedir();
+  assert.equal(s.sim.correos.length, antes, 'no usa la reserva de cuota');
+});
+
+test('recuperar: levanta el bloqueo por intentos fallidos', () => {
+  const { s, entrar, pedir, codigoDe } = conCorreo();
+  for (let i = 0; i < 5; i++) entrar('ana', 'mala');
+  assert.equal(entrar('ana').codigo, 'BLOQUEO');
+  pedir();
+  assert.equal(s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo: codigoDe(), nueva: 'NuevaClave#9' }).ok, true);
+  assert.equal(entrar('ana', 'NuevaClave#9').ok, true);
+});
+
+test('Director: guarda el correo, envía código, desbloquea y puede fijar contraseña', () => {
+  const { s, dir, entrar, crearUsuario, codigoDe } = conCorreo();
+  const ana = entrar('ana');
+  const lista = s.llamar({ accion: 'usuarios.listar', token: dir.token }).usuarios;
+  const idAna = lista.find((u) => u.usuario === 'ana').id;
+  assert.equal(lista.find((u) => u.usuario === 'ana').correo, 'ana@escuela.test');
+  assert.equal(s.llamar({ accion: 'usuarios.guardar', token: dir.token, id: idAna, usuario: 'ana', nombre: 'Ana', rol: 'Tesorero', activo: true, correo: 'no-es-correo' }).ok, false);
+  // otros roles no pueden
+  assert.equal(s.llamar({ accion: 'usuarios.restablecerClave', token: ana.token, id: idAna }).codigo, 'PERMISO');
+  for (let i = 0; i < 5; i++) entrar('ana', 'mala');
+  assert.equal(entrar('ana').codigo, 'BLOQUEO');
+  const r = s.llamar({ accion: 'usuarios.restablecerClave', token: dir.token, id: idAna });
+  assert.equal(r.ok, true); assert.equal(r.enviado, true); assert.equal(r.para, 'a***@escuela.test');
+  assert.equal(entrar('ana').ok, true, 'ya no está bloqueada');
+  assert.equal(s.llamar({ accion: 'clave.restablecer', usuario: 'ana', codigo: codigoDe(), nueva: 'NuevaClave#9' }).ok, true);
+  // sin correo: solo desbloquea
+  const sin = crearUsuario('beto', 'Consulta');
+  const r2 = s.llamar({ accion: 'usuarios.restablecerClave', token: dir.token, id: sin.usuario.id });
+  assert.equal(r2.ok, true); assert.equal(r2.enviado, false);
+  // contraseña nueva escrita por el Director también levanta el bloqueo
+  for (let i = 0; i < 5; i++) entrar('beto', 'mala');
+  assert.equal(entrar('beto').codigo, 'BLOQUEO');
+  s.llamar({ accion: 'usuarios.guardar', token: dir.token, id: sin.usuario.id, usuario: 'beto', nombre: 'Beto', rol: 'Consulta', activo: true, clave: 'Otra#Clave88' });
+  assert.equal(entrar('beto', 'Otra#Clave88').ok, true);
+  assert.ok(acciones(s).includes('usuario_desbloquear'));
+  assert.ok(!JSON.stringify(s.hoja(s.sim.props.ID_GLOBAL, 'bitacora').datos).includes('ana@escuela.test'), 'la bitácora solo guarda el correo enmascarado');
+});
+
+test('editor de Apps Script: restablecerClave levanta el bloqueo y puede fijar el correo', () => {
+  const { s, entrar } = preparar();
+  for (let i = 0; i < 5; i++) entrar('diego', 'mala');
+  assert.equal(entrar('diego').codigo, 'BLOQUEO');
+  Object.assign(s.sim.props, { RESET_USUARIO: 'diego', RESET_CLAVE: 'Reinicio#2026', RESET_CORREO: 'Diego@Escuela.test' });
+  s.ejecutar('restablecerClave()');
+  assert.equal(entrar('diego', 'Reinicio#2026').ok, true);
+  assert.equal(s.sim.props.RESET_CORREO, undefined);
+  s.llamar({ accion: 'clave.recuperar', usuario: 'diego' });
+  assert.equal(s.sim.correos.at(-1).to, 'diego@escuela.test');
+});
+
+test('setup: el correo del Director es opcional pero debe ser válido', () => {
+  const s = crearServidorSimulado();
+  const codigo = s.instalar();
+  assert.equal(s.llamar({ accion: 'setup', codigo, usuario: 'diego', nombre: 'D', clave: CLAVE, correo: 'mal' }).ok, false);
+  assert.equal(s.llamar({ accion: 'setup', codigo, usuario: 'diego', nombre: 'D', clave: CLAVE, correo: 'd@escuela.test' }).ok, true);
+});

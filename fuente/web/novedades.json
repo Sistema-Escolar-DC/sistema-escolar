@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.4.1",
+    "fecha": "2026-12-15",
+    "titulo": "«¿Olvidó su contraseña?» con código por correo",
+    "cambios": [
+      "En la pantalla de ingreso, «¿Olvidó su contraseña?» envía a su correo un código de 8 dígitos (vence en 15 minutos y sirve una sola vez) para elegir una contraseña nueva. También levanta el bloqueo por intentos fallidos.",
+      "Usuarios y roles: cada usuario tiene su correo. El Director puede enviarle un código de recuperación y desbloquearlo con el botón del candado, o escribirle una contraseña nueva en «Editar».",
+      "Cada pedido y cada cambio queda en la bitácora; el correo se muestra enmascarado."
+    ]
+  },
+  {
     "version": "0.4.0",
     "fecha": "2026-12-15",
     "titulo": "Menús desplegables, buscador, Excel, correo, Drive y Calendar",

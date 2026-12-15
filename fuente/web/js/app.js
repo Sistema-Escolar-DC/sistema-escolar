@@ -88,15 +88,56 @@ async function pantallaAcceso(aviso = '') {
   caja.innerHTML = `<div class="logo">${icono('escuela')}</div><h2>Sistema Escolar</h2><p>${esc(aviso || 'Ingrese con su usuario y contraseña')}</p>
     <form id="lgForm" class="stack"><label class="f">Usuario<input class="i" name="usuario" autocomplete="username" autocapitalize="none" required></label>
     <label class="f">Contraseña<input class="i" name="clave" type="password" autocomplete="current-password" required></label>
-    <button class="btn primary" style="justify-content:center;padding:10px">Ingresar</button><div class="small center" data-msg style="color:var(--bad);min-height:18px"></div></form>${pie}`;
+    <button class="btn primary" style="justify-content:center;padding:10px">Ingresar</button><div class="small center" data-msg style="color:var(--bad);min-height:18px"></div>
+    <div class="small center"><a href="#" data-olvide>¿Olvidó su contraseña?</a></div></form>${pie}`;
   alPie();
   const f = $('#lgForm', caja); f.usuario.focus();
+  $('[data-olvide]', f).onclick = (e) => { e.preventDefault(); formRecuperar(caja, pie, alPie, f.usuario.value, aviso); };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button', f), msg = $('[data-msg]', f);
     btn.disabled = true; msg.textContent = '';
     try { await entrar(await api('login', { usuario: f.usuario.value, clave: f.clave.value })); }
     catch (err) { msg.textContent = err.message; btn.disabled = false; f.clave.value = ''; f.clave.focus(); }
+  };
+}
+
+// «Olvidé mi contraseña»: pide un código al correo del usuario y con él fija una contraseña nueva.
+function formRecuperar(caja, pie, alPie, usuario, aviso) {
+  caja.innerHTML = `<div class="logo">${icono('escuela')}</div><h2>Recuperar contraseña</h2><p>Le enviamos un código a su correo</p>
+    <form id="rcForm" class="stack"><label class="f">Usuario o correo<input class="i" name="usuario" value="${esc(usuario || '')}" autocomplete="username" autocapitalize="none" required></label>
+    <button type="button" class="btn" data-pedir style="justify-content:center">Enviarme el código</button>
+    <div class="small center" data-info style="min-height:18px"></div>
+    <label class="f">Código de 8 dígitos<input class="i" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="12345678"></label>
+    <div class="grid g2"><label class="f">Contraseña nueva (mín. 8)<input class="i" name="nueva" type="password" autocomplete="new-password" required></label>
+    <label class="f">Repetir<input class="i" name="nueva2" type="password" autocomplete="new-password" required></label></div>
+    <button class="btn primary" style="justify-content:center;padding:10px">Cambiar contraseña</button><div class="small center" data-msg style="color:var(--bad);min-height:18px"></div>
+    <div class="small center"><a href="#" data-volver>Volver a ingresar</a></div></form>${pie}`;
+  alPie();
+  const f = $('#rcForm', caja), msg = $('[data-msg]', f), info = $('[data-info]', f), pedir = $('[data-pedir]', f);
+  $('[data-volver]', f).onclick = (e) => { e.preventDefault(); pantallaAcceso(aviso); };
+  let espera = null;
+  const contar = (seg) => {
+    clearInterval(espera); pedir.disabled = true;
+    const t = Date.now() + seg * 1000;
+    const pinta = () => { const r = Math.ceil((t - Date.now()) / 1000); if (r <= 0) { clearInterval(espera); pedir.disabled = false; pedir.textContent = 'Enviarme otro código'; } else pedir.textContent = `Pedir otro código en ${r} s`; };
+    pinta(); espera = setInterval(pinta, 500);
+  };
+  pedir.onclick = async () => {
+    msg.textContent = ''; info.textContent = '';
+    if (!f.usuario.value.trim()) { msg.textContent = 'Escriba su usuario o su correo.'; return; }
+    pedir.disabled = true;
+    try { const r = await api('clave.recuperar', { usuario: f.usuario.value }); info.textContent = r.mensaje; contar(r.espera || 60); f.codigo.focus(); }
+    catch (err) { msg.textContent = err.message; pedir.disabled = false; }
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    msg.textContent = '';
+    if (!f.codigo.value.trim()) { msg.textContent = 'Escriba el código que llegó a su correo.'; return; }
+    if (f.nueva.value !== f.nueva2.value) { msg.textContent = 'Las contraseñas no coinciden.'; return; }
+    const btn = $('button:not([data-pedir])', f); btn.disabled = true;
+    try { await api('clave.restablecer', { usuario: f.usuario.value, codigo: f.codigo.value, nueva: f.nueva.value }); clearInterval(espera); pantallaAcceso('Contraseña cambiada. Ya puede ingresar.'); }
+    catch (err) { msg.textContent = err.message; btn.disabled = false; }
   };
 }
 
@@ -107,6 +148,7 @@ function formSetup(caja, pie, alPie) {
     <label class="f">Nombre completo<input class="i" name="nombre" autocomplete="name" required></label>
     <div class="grid g2"><label class="f">Usuario<input class="i" name="usuario" placeholder="ej. director" autocapitalize="none" autocomplete="username" required></label>
     <label class="f">Cargo<input class="i" name="cargo" placeholder="Director(a)"></label></div>
+    <label class="f">Correo (para recuperar la contraseña)<input class="i" name="correo" type="email" autocomplete="email" placeholder="director@escuela.edu.sv"></label>
     <div class="grid g2"><label class="f">Contraseña (mín. 8)<input class="i" name="clave" type="password" autocomplete="new-password" required></label>
     <label class="f">Repetir<input class="i" name="clave2" type="password" autocomplete="new-password" required></label></div>
     <button class="btn primary" style="justify-content:center;padding:10px">Crear Director</button><div class="small center" data-msg style="color:var(--bad);min-height:18px"></div></form>${pie}`;
@@ -117,7 +159,7 @@ function formSetup(caja, pie, alPie) {
     const msg = $('[data-msg]', f);
     if (f.clave.value !== f.clave2.value) { msg.textContent = 'Las contraseñas no coinciden.'; return; }
     const btn = $('button', f); btn.disabled = true; msg.textContent = '';
-    try { await entrar(await api('setup', { codigo: f.codigo.value, nombre: f.nombre.value, usuario: f.usuario.value, cargo: f.cargo.value, clave: f.clave.value })); }
+    try { await entrar(await api('setup', { codigo: f.codigo.value, nombre: f.nombre.value, usuario: f.usuario.value, cargo: f.cargo.value, correo: f.correo.value, clave: f.clave.value })); }
     catch (err) { msg.textContent = err.message; btn.disabled = false; }
   };
 }

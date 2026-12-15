@@ -73,9 +73,9 @@ defView('usuarios', 'Usuarios y roles', async (cont, app) => {
     try { usuarios = (await app.api('usuarios.listar')).usuarios; } catch (e) { cont.innerHTML = `<div class="alert bad">${esc(mensajeDe(e))}</div>`; return; }
     cont.innerHTML = `<div class="sectionHead"><div><h2 style="margin:0;font-size:18px">Usuarios y roles</h2><p>Cada persona entra con su propio usuario. Todo cambio queda en la bitácora con su nombre.</p></div>
       <button class="btn primary" data-nuevo>${icono('mas')} Nuevo usuario</button></div>
-      <div class="tw"><table class="t"><thead><tr><th>Usuario</th><th>Nombre</th><th>Cargo</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>${usuarios.map((u) =>
-        `<tr data-id="${u.id}"><td class="b">${esc(u.usuario)}</td><td>${esc(u.nombre)}</td><td>${esc(u.cargo)}</td><td><span class="tag b2">${esc(u.rol)}</span></td>
-        <td><span class="tag ${u.activo ? 'ok' : 'off'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td><td class="acts"><button class="ib" data-edit aria-label="Editar">${icono('editar')}</button></td></tr>`).join('')}</tbody></table></div>
+      <div class="tw"><table class="t"><thead><tr><th>Usuario</th><th>Nombre</th><th>Cargo</th><th>Correo</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>${usuarios.map((u) =>
+        `<tr data-id="${u.id}"><td class="b">${esc(u.usuario)}</td><td>${esc(u.nombre)}</td><td>${esc(u.cargo)}</td><td class="small">${u.correo ? esc(u.correo) : '<span class="muted">Sin correo</span>'}</td><td><span class="tag b2">${esc(u.rol)}</span></td>
+        <td><span class="tag ${u.activo ? 'ok' : 'off'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td><td class="acts"><button class="ib" data-reset aria-label="Enviar código de recuperación y desbloquear" title="Enviar código de recuperación y desbloquear">${icono('candado')}</button><button class="ib" data-edit aria-label="Editar">${icono('editar')}</button></td></tr>`).join('')}</tbody></table></div>
       <div class="card flat" style="margin-top:14px"><h4>Qué puede hacer cada rol</h4><ul class="steps small">
         <li><b>Director</b>: todo, incluidos usuarios, respaldos y configuración.</li><li><b>Contador</b>: catálogos contables, consulta de bitácora y eliminación de proveedores.</li>
         <li><b>Tesorero</b>: crea y edita proveedores; en las próximas fases, caja y depósitos.</li><li><b>Digitador</b>: consulta; en las próximas fases, digita recibos.</li><li><b>Consulta</b>: solo ve información.</li></ul></div>`;
@@ -86,6 +86,7 @@ defView('usuarios', 'Usuarios y roles', async (cont, app) => {
           <label class="f">Usuario (para entrar)<input class="i" id="u_usuario" value="${esc(u ? u.usuario : '')}" autocomplete="off" placeholder="ej. maria.lopez"></label>
           <label class="f">Nombre completo<input class="i" id="u_nombre" value="${esc(u ? u.nombre : '')}" autocomplete="off"></label>
           <label class="f">Cargo<input class="i" id="u_cargo" value="${esc(u ? u.cargo : '')}" autocomplete="off"></label>
+          <label class="f">Correo (recibe el código si olvida la contraseña)<input class="i" id="u_correo" type="email" value="${esc(u ? u.correo : '')}" autocomplete="off" placeholder="nombre@correo.com"></label>
           <label class="f">Rol<select class="i" id="u_rol">${ROLES.concat(Plantilla.rolesPropios()).map((r) => `<option ${u && u.rol === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
           <label class="f">${u ? 'Nueva contraseña (vacío = no cambiar)' : 'Contraseña inicial (mínimo 8 caracteres)'}<input class="i" id="u_clave" type="password" autocomplete="new-password"></label>
           <label class="f chk" style="align-self:end"><input type="checkbox" id="u_activo" ${!u || u.activo ? 'checked' : ''}> Usuario activo</label></div>
@@ -97,12 +98,21 @@ defView('usuarios', 'Usuarios y roles', async (cont, app) => {
       m.el.querySelector('[data-si]').onclick = async () => {
         const v = (id) => m.el.querySelector('#u_' + id);
         try {
-          await app.api('usuarios.guardar', { id: u && u.id, usuario: v('usuario').value, nombre: v('nombre').value, cargo: v('cargo').value, rol: v('rol').value, clave: v('clave').value, activo: v('activo').checked });
+          await app.api('usuarios.guardar', { id: u && u.id, usuario: v('usuario').value, nombre: v('nombre').value, cargo: v('cargo').value, correo: v('correo').value, rol: v('rol').value, clave: v('clave').value, activo: v('activo').checked });
           m.cerrar(); toast('Usuario guardado', 'ok'); cargar();
         } catch (e) { const a = m.el.querySelector('[data-msg]'); a.textContent = mensajeDe(e); a.classList.remove('hidden'); }
       };
     };
     $('[data-nuevo]', cont).onclick = () => abrir(null);
+    $$('[data-reset]', cont).forEach((b) => {
+      b.onclick = async () => {
+        const u = usuarios.find((x) => x.id === b.closest('tr').dataset.id);
+        const ok = await confirmar(u.correo ? `Se enviará un código de un solo uso al correo de ${u.nombre} (${u.correo}) y se levantará su bloqueo por intentos fallidos. ¿Continuar?` : `${u.nombre} no tiene correo registrado: solo se levantará su bloqueo por intentos fallidos. ¿Continuar?`);
+        if (!ok) return;
+        try { const r = await app.api('usuarios.restablecerClave', { id: u.id }); toast(r.enviado ? `Código enviado a ${r.para}` : r.mensaje, r.enviado ? 'ok' : ''); }
+        catch (e) { toast(mensajeDe(e), 'err'); }
+      };
+    });
     $$('[data-edit]', cont).forEach((b) => { b.onclick = () => abrir(usuarios.find((x) => x.id === b.closest('tr').dataset.id)); });
   };
   await cargar();

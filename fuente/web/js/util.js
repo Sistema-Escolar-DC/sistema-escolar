@@ -115,6 +115,7 @@ const I = {
   escuela: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>',
   mas: '<path d="M12 5v14M5 12h14"/>',
   editar: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  candado: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
   borrar: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   bajar: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   subir: '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>',

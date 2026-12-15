@@ -434,6 +434,7 @@ export const MODULOS = {
       { k: 'usuario', t: 'texto', req: true, max: 30 },
       { k: 'nombre', t: 'texto', req: true, max: 120 },
       { k: 'cargo', t: 'texto', max: 80 },
+      { k: 'correo', t: 'texto', max: 120 },
       { k: 'rol', t: 'lista', op: ['Director', 'Contador', 'Tesorero', 'Digitador', 'Consulta'], req: true },
       { k: 'activo', t: 'bool' },
       { k: 'sal', t: 'texto', max: 80 },
