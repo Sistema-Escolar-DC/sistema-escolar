@@ -17,40 +17,6 @@ defMenu('Administración', [
 ]);
 defMenu('Cuenta', [{ ruta: 'cuenta', titulo: 'Mi cuenta y sincronización', icono: 'cuenta' }]);
 
-// ---------------------------------------------------------------- inicio
-defView('inicio', 'Inicio', (cont, app) => {
-  const p = app.perfil();
-  const h = new Date().getHours();
-  const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-  let vivo = true;
-  const pintar = async () => {
-    const [prov, rub, per, cola, rech] = await Promise.all([
-      app.puede('proveedores', 'leer') ? app.datos.lista('proveedores') : [],
-      app.puede('rubros', 'leer') ? app.datos.lista('rubros') : [],
-      app.puede('periodos', 'leer') ? app.datos.lista('periodos') : [],
-      app.alm.cola(), app.alm.rechazados(),
-    ]);
-    if (!vivo) return;
-    const kpi = (v, l, s = '') => `<div class="card kpi"><div class="v">${v}</div><div class="l">${esc(l)}</div><div class="s">${esc(s)}</div></div>`;
-    cont.innerHTML = `
-      <div class="sectionHead"><div><h2 style="margin:0;font-size:20px">${saludo}, ${esc(p.usuario.nombre.split(' ')[0])}</h2>
-        <p>${esc(p.config.escuela_nombre)} · ${esc(p.usuario.rol)}${p.usuario.cargo ? ' · ' + esc(p.usuario.cargo) : ''} · Año fiscal ${app.anio()}</p></div></div>
-      <div class="kpis">
-        ${kpi(cola.length, 'Cambios por sincronizar', cola.length ? 'Se enviarán al volver la conexión' : 'Todo al día')}
-        ${app.puede('proveedores', 'leer') ? kpi(prov.filter((x) => x.estado === 'Activo').length, 'Proveedores activos') : ''}
-        ${app.puede('rubros', 'leer') ? kpi(rub.filter((x) => x.estado === 'Activo').length, 'Rubros activos') : ''}
-        ${app.puede('periodos', 'leer') ? kpi(per.filter((x) => x.estado === 'Abierto').length, 'Períodos abiertos', `Año ${app.anio()}`) : ''}
-      </div>
-      ${rech.length ? `<div class="alert warn" style="margin-bottom:14px"><b>${rech.length} cambio(s) no se guardaron en el servidor.</b> Revíselos en <a href="#/cuenta">Mi cuenta y sincronización</a>.</div>` : ''}
-      <div class="card"><h3>Fase 1 · Cimientos</h3>
-        <p class="muted" style="margin:0 0 8px">El sistema ya cuenta con acceso por usuario y rol, bitácora de cambios, trabajo sin conexión, sincronización segura y respaldos. Los módulos de negocio se agregan por fases:</p>
-        <ol class="steps"><li>Ingresos y caja (recibos, arqueo, caja chica, depósitos)</li><li>Egresos y banco (compras, cheques, conciliación)</li><li>Contabilidad y presupuesto (partida doble, balance)</li><li>Inventario de bienes y bodega</li><li>Personal, documentos, avisos y manuales</li></ol></div>`;
-  };
-  pintar();
-  const off = [bus.on('datos', pintar), bus.on('estado', pintar)];
-  return () => { vivo = false; off.forEach((f) => f()); };
-});
-
 // ---------------------------------------------------------------- mi cuenta
 defView('cuenta', 'Mi cuenta y sincronización', (cont, app) => {
   const p = app.perfil();
@@ -213,10 +179,18 @@ defView('configuracion', 'Configuración', async (cont, app) => {
   const p = app.perfil();
   const pintar = () => {
     const p2 = app.perfil();
-    cont.innerHTML = `<div class="grid g2"><div class="card stack"><h3>Datos de la escuela</h3><p class="muted small" style="margin:0">Aparecen en el membrete de los reportes y formatos.</p>
-      <form id="cfgForm" class="stack">${CONFIG_CLAVES.map((c) => `<label class="f">${esc(c.et)}<input class="i" name="${c.k}" value="${esc(p2.config[c.k] || '')}" maxlength="200"></label>`).join('')}
-      <div><button class="btn primary" type="submit">Guardar</button></div></form></div>
-      <div class="card stack"><h3>Años fiscales</h3><p class="muted small" style="margin:0">Cada año tiene su propio archivo de Sheets para lo transaccional (recibos, egresos, asientos). Los catálogos son compartidos.</p>
+    const grupos = [...new Set(CONFIG_CLAVES.map((c) => c.grupo))];
+    const campo = (c) => {
+      const v = esc(p2.config[c.k] === undefined ? c.def : p2.config[c.k]);
+      const ent = c.t === 'hora' ? `<input class="i" type="time" name="${c.k}" value="${v}">`
+        : c.t === 'numero' ? `<input class="i" type="number" min="0" step="1" name="${c.k}" value="${v}">`
+        : c.t === 'lista' ? `<select class="i" name="${c.k}">${c.op.map((o) => `<option ${o === (p2.config[c.k] || c.def) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+        : `<input class="i" name="${c.k}" value="${v}" maxlength="200">`;
+      return `<label class="f">${esc(c.et)}${ent}</label>`;
+    };
+    cont.innerHTML = `<div class="grid g2"><form id="cfgForm" class="stack">${grupos.map((g) => `<div class="card stack"><h3>${esc(g)}</h3>${g === 'Datos de la escuela' ? '<p class="muted small" style="margin:0">Aparecen en el membrete de los reportes y formatos.</p>' : ''}${CONFIG_CLAVES.filter((c) => c.grupo === g).map(campo).join('')}</div>`).join('')}
+      <div><button class="btn primary" type="submit">Guardar configuración</button></div></form>
+      <div class="card stack" style="align-self:start"><h3>Años de trabajo</h3><p class="muted small" style="margin:0">Cada año tiene su propio archivo de Sheets para lo que cambia año con año (permisos, llegadas tardías, cargas, horarios). Docentes, plazas y catálogos son compartidos.</p>
       <div class="row">${p2.anios.map((a) => `<span class="tag ${a === app.anio() ? 'b2' : ''}">${a}</span>`).join('')}</div>
       <form id="anioForm" class="row"><input class="i" name="anio" type="number" min="2020" max="${new Date().getFullYear() + 1}" value="${Math.max(...p2.anios) + 1}" style="width:110px"><button class="btn" type="submit">Crear año</button></form></div></div>`;
     $('#cfgForm', cont).onsubmit = async (ev) => {

@@ -1,7 +1,8 @@
 // ===== compartido/comun.js =====
 // Código compartido entre el navegador y Apps Script.
-// Reglas: sin `import`, solo `export function|const`, sin APIs del navegador al cargar.
-// El empaquetador del servidor elimina la palabra `export` y concatena los archivos.
+// Reglas: solo `export function|const`, sin APIs del navegador al cargar. Un archivo compartido solo puede
+// importar a otro compartido con una línea `import { a, b } from './otro.js';` (el empaquetador del servidor
+// quita esas líneas y la palabra `export`, y concatena los archivos, así que todo queda en un mismo ámbito).
 
 const ROLES = ['Director', 'Contador', 'Tesorero', 'Digitador', 'Consulta'];
 const SISTEMA = ['_id', '_creado', '_upd_srv', '_por', '_del', '_cv'];
@@ -81,7 +82,18 @@ function validarCampo(c, v) {
     case 'numero':
       if (!Number.isSafeInteger(v)) return { error: et + (c.t === 'dinero' ? ': monto inválido (debe ser centavos enteros)' : ': debe ser un número entero') };
       if (c.min !== undefined && v < c.min) return { error: et + ': no puede ser menor que ' + c.min };
+      if (c.max !== undefined && v > c.max) return { error: et + ': no puede ser mayor que ' + c.max };
       return { valor: v };
+    case 'hora':
+      return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? { valor: v } : { error: et + ': hora inválida (use HH:MM, por ejemplo 07:30)' };
+    case 'color':
+      return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? { valor: v.toLowerCase() } : { error: et + ': color inválido' };
+    case 'enlace':
+      return typeof v === 'string' && v.length <= 500 && /^https:\/\/[^\s<>"']+$/i.test(v.trim()) ? { valor: v.trim() } : { error: et + ': debe ser un enlace que empiece con https://' };
+    case 'horario': {
+      const h = normalizarHorario(v);
+      return h === null ? { error: et + ': horario inválido' } : { valor: h };
+    }
     case 'fecha':
       return esFecha(v) ? { valor: v } : { error: et + ': fecha inválida (use AAAA-MM-DD)' };
     case 'lista':
@@ -96,6 +108,7 @@ function validarCampo(c, v) {
       const max = c.max || (c.t === 'textoLargo' ? 2000 : 200);
       if (t.length > max) return { error: et + ': máximo ' + max + ' caracteres' };
       if (c.t === 'correo' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return { error: et + ': correo inválido' };
+      if (c.pat && t && !new RegExp(c.pat).test(t)) return { error: et + ': ' + (c.patMsg || 'formato inválido') };
       return { valor: t };
     }
   }
@@ -120,18 +133,519 @@ function validarFila(modulo, datos, parcial) {
   return { errores, valores };
 }
 
+// ---------- etiqueta de un registro (para listas desplegables y mensajes) ----------
+// modulo.etiqueta puede ser un campo ('nombre') o varios (['grado', 'letra']) que se unen con espacios.
+function etiquetaDe(modulo, fila) {
+  if (!fila) return '';
+  const e = modulo.etiqueta;
+  if (Array.isArray(e)) return e.map((k) => (fila[k] === null || fila[k] === undefined ? '' : String(fila[k]))).filter(Boolean).join(' ');
+  return fila[e] === null || fila[e] === undefined ? '' : String(fila[e]);
+}
+
+// ---------- horas, minutos y horarios semanales ----------
+function horaAMin(h) {
+  if (typeof h !== 'string' || !/^\d{2}:\d{2}$/.test(h)) return null;
+  return Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+}
+function minAHora(m) {
+  const t = Math.max(0, Math.round(m));
+  return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+}
+
+// Horario semanal propio: texto JSON {"1":[["07:00","12:00"]],"3":[["13:00","14:00"],["16:00","17:00"]]}
+// (clave = día 1 lunes … 6 sábado; cada día tiene de 1 a 3 bloques que no se traslapan). Vacío = usa el turno completo.
+// Devuelve el texto normalizado (bloques ordenados) o null si es inválido.
+function normalizarHorario(texto) {
+  if (texto === '' || texto === null || texto === undefined) return '';
+  let o;
+  try { o = typeof texto === 'string' ? JSON.parse(texto) : texto; } catch (e) { return null; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const out = {};
+  const dias = Object.keys(o);
+  if (dias.length > 6) return null;
+  for (const d of dias.sort()) {
+    if (!/^[1-6]$/.test(d) || !Array.isArray(o[d]) || o[d].length < 1 || o[d].length > 3) return null;
+    const bl = [];
+    for (const b of o[d]) {
+      if (!Array.isArray(b) || b.length !== 2) return null;
+      const a = horaAMin(b[0]), z = horaAMin(b[1]);
+      if (a === null || z === null || a >= 24 * 60 || z > 24 * 60 || z <= a) return null;
+      bl.push([b[0], b[1]]);
+    }
+    bl.sort((x, y) => horaAMin(x[0]) - horaAMin(y[0]));
+    for (let i = 1; i < bl.length; i++) if (horaAMin(bl[i][0]) < horaAMin(bl[i - 1][1])) return null;
+    out[d] = bl;
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : '';
+}
+
+// ---------- fechas (cálculo con enteros: sin zonas horarias ni horario de verano) ----------
+function fechaADias(iso) {
+  return Math.floor(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86400000);
+}
+function diasAFecha(n) { return new Date(n * 86400000).toISOString().slice(0, 10); }
+function sumarDias(iso, n) { return diasAFecha(fechaADias(iso) + n); }
+function diaSemana(iso) { return new Date(fechaADias(iso) * 86400000).getUTCDay(); }   // 0 domingo … 6 sábado
+function diasEntre(a, b) { return fechaADias(b) - fechaADias(a); }
+function finDeMes(anio, mes) { return diasAFecha(Math.floor(Date.UTC(anio, mes, 1) / 86400000) - 1); }   // mes 1-12
+
+// ===== compartido/reglas-personal.js =====
+// Reglas del personal docente: permisos, saldos, llegadas tardías, alertas y estadísticas.
+// Son funciones puras (reciben listas de filas y devuelven resultados). El servidor las usa para decidir qué se
+// acepta y la web para avisar al instante; así los dos siempre aplican la misma regla.
+
+
+const TURNOS = ['Matutino', 'Vespertino'];
+const PARTIDAS = ['SB', 'SS', 'HC', 'INT'];
+const PARTIDA_NOMBRE = { SB: 'Sueldo base', SS: 'Sobresueldo', HC: 'Hora clase', INT: 'Interino' };
+const DIAS_NOMBRE = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const MESES_NOMBRE = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const TIPOS_ASISTENCIA = ['Llegada tardía', 'Salida temprana', 'Inasistencia'];
+const NOMBRAMIENTOS = ['Propietario (planta)', 'Interino', 'Hora clase', 'Contrato', 'Otro'];
+
+// Tipos de permiso que el sistema crea la primera vez (después se editan en Configuración de personal).
+const TIPOS_PERMISO_BASE = [
+  { codigo: 'PER', nombre: 'Motivos personales', limite_dias: 5, color: '#2a78d6' },
+  { codigo: 'MIS', nombre: 'Misión oficial (RH7)', limite_dias: 0, color: '#eb6834' },
+  { codigo: 'ENF', nombre: 'Enfermedad', limite_dias: 15, color: '#1baf7a' },
+  { codigo: 'DUE', nombre: 'Enfermedad de pariente o duelo', limite_dias: 20, color: '#eda100' },
+  { codigo: 'INC', nombre: 'Incapacidad (certificado ISSS)', limite_dias: 90, color: '#e87ba4' },
+];
+
+// ---------------------------------------------------------------- configuración
+// La configuración de la escuela se guarda como texto; aquí se convierte a valores usables.
+function configPersonal(c) {
+  c = c || {};
+  const num = (v, d) => { const t = String(v === undefined || v === null ? '' : v).trim().replace(',', '.'); const x = Number(t); return t !== '' && Number.isFinite(x) && x >= 0 ? x : d; };
+  const hora = (v, d) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : d);
+  const turno = (p, e, s, cargo) => ({ entrada: hora(c[p + '_entrada'], e), salida: hora(c[p + '_salida'], s), subdirector: String(c[p + '_subdirector'] || ''), cargo: String(c[p + '_cargo'] || cargo) });
+  return {
+    jornadaMin: Math.max(30, Math.round(num(c.personal_jornada_horas, 5) * 60)),
+    toleranciaMin: Math.round(num(c.personal_tolerancia_min, 0)),
+    alertaSaldoDias: num(c.personal_alerta_saldo_dias, 1),
+    alertaTardias: Math.max(1, Math.round(num(c.personal_alerta_tardias, 3))),
+    saldoCompartido: String(c.personal_saldo_ambos || 'compartido') !== 'separado',
+    turnos: { Matutino: turno('turno_mat', '07:00', '12:00', 'Subdirector(a)'), Vespertino: turno('turno_vesp', '13:00', '18:00', 'Subdirector(a)') },
+    escuela: {
+      nombre: String(c.escuela_nombre || ''), codigo: String(c.escuela_codigo || ''), direccion: String(c.escuela_direccion || ''), telefono: String(c.escuela_telefono || ''),
+      distrito: String(c.escuela_distrito || ''), zona: String(c.escuela_zona || ''), municipio: String(c.escuela_municipio || ''), lugar: String(c.escuela_lugar || ''),
+      director: String(c.director_nombre || ''), cargoDirector: String(c.director_cargo || 'Director(a)'),
+    },
+  };
+}
+
+// ---------------------------------------------------------------- tiempo de permisos (días, horas, minutos)
+// Un "día" de permiso equivale a la jornada del docente (por defecto 5 horas = 300 minutos).
+function tiempoAMin(d, h, m, jornadaMin) { return (Number(d) || 0) * jornadaMin + (Number(h) || 0) * 60 + (Number(m) || 0); }
+
+function minATiempo(min, jornadaMin) {
+  const neg = min < 0;
+  let a = Math.abs(Math.round(min));
+  const d = Math.floor(a / jornadaMin); a -= d * jornadaMin;
+  const h = Math.floor(a / 60);
+  return { d, h, m: a - h * 60, neg };
+}
+
+function formatoTiempo(min, jornadaMin, corto) {
+  const x = minATiempo(min, jornadaMin);
+  const s = [];
+  if (x.d) s.push(x.d + (corto ? 'd' : x.d === 1 ? ' día' : ' días'));
+  if (x.h) s.push(x.h + (corto ? 'h' : ' h'));
+  if (x.m || !s.length) s.push(x.m + (corto ? 'm' : ' min'));
+  return (x.neg ? '-' : '') + s.join(' ');
+}
+
+function formatoHM(min) { const t = Math.round(min); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+
+function fmtFecha(iso) { return /^\d{4}-\d\d-\d\d$/.test(iso || '') ? iso.slice(8) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : String(iso || ''); }
+function fechaLarga(iso) { return Number(iso.slice(8)) + ' de ' + MESES_NOMBRE[Number(iso.slice(5, 7)) - 1].toLowerCase() + ' de ' + iso.slice(0, 4); }
+function anioDe(iso) { return Number(String(iso).slice(0, 4)); }
+
+// ---------------------------------------------------------------- feriados y días hábiles
+// Domingo de Pascua (algoritmo gregoriano anónimo).
+function pascua(anio) {
+  const a = anio % 19, b = Math.floor(anio / 100), c = anio % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return anio + '-' + String(mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+}
+
+// Asuetos nacionales y escolares que el sistema propone para un año (el Director los ajusta en Configuración).
+function feriadosPredeterminados(anio) {
+  const p = pascua(anio);
+  const f = (md, descripcion) => ({ fecha: anio + '-' + md, descripcion });
+  return [
+    f('01-01', 'Año Nuevo'),
+    { fecha: sumarDias(p, -3), descripcion: 'Jueves Santo' }, { fecha: sumarDias(p, -2), descripcion: 'Viernes Santo' },
+    f('05-01', 'Día del Trabajo'), f('06-17', 'Día del Padre'), f('06-22', 'Día del Maestro'),
+    f('08-03', 'Fiestas agostinas'), f('08-04', 'Fiestas agostinas'), f('08-05', 'Fiestas agostinas'), f('08-06', 'Fiestas agostinas'),
+    f('09-15', 'Día de la Independencia'), f('11-02', 'Día de los Difuntos'), f('12-25', 'Navidad'),
+  ].sort((x, y) => (x.fecha < y.fecha ? -1 : 1));
+}
+
+function conjuntoFeriados(filas) {
+  const s = new Set();
+  for (const f of filas || []) if (!f._del && f.fecha) s.add(f.fecha);
+  return s;
+}
+
+function esHabil(iso, feriados) { const w = diaSemana(iso); return w !== 0 && w !== 6 && !(feriados && feriados.has(iso)); }
+
+function habilesEntre(ini, fin, feriados) {
+  if (!ini || !fin || fin < ini) return 0;
+  let n = 0;
+  for (let d = ini; d <= fin; d = sumarDias(d, 1)) if (esHabil(d, feriados)) n++;
+  return n;
+}
+
+// Cuenta la fecha inicial como el día 1 (si es hábil). Devuelve la fecha del día hábil número n.
+function sumarHabiles(ini, n, feriados) {
+  if (!(n >= 1) || n > 3650) return null;
+  let d = ini, c = 0;
+  for (let guarda = 0; guarda < 8000; guarda++) {
+    if (esHabil(d, feriados)) { c++; if (c === n) return d; }
+    d = sumarDias(d, 1);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- horario del docente
+function horarioDe(plaza) {
+  if (!plaza || !plaza.horario) return null;
+  try { const o = JSON.parse(plaza.horario); return o && typeof o === 'object' ? o : null; } catch (e) { return null; }
+}
+function tieneHorarioPropio(plaza) { return !!horarioDe(plaza); }
+
+// Bloques [[entrada, salida], …] que el docente trabaja ese día. Sin horario propio: el horario oficial del turno de lunes a viernes.
+function bloquesDelDia(plaza, cfg, iso, feriados) {
+  if (feriados && feriados.has(iso)) return [];
+  const w = diaSemana(iso);
+  const h = horarioDe(plaza);
+  if (h) return (h[w] || []).map((b) => [b[0], b[1]]);
+  const t = cfg.turnos[plaza && plaza.turno] || cfg.turnos.Matutino;
+  return w >= 1 && w <= 5 ? [[t.entrada, t.salida]] : [];
+}
+
+function minutosBloques(bl) { let m = 0; for (const b of bl) m += Math.max(0, horaAMin(b[1]) - horaAMin(b[0])); return m; }
+
+function minutosSemana(plaza) {
+  const h = horarioDe(plaza);
+  if (!h) return null;
+  let m = 0;
+  for (let w = 1; w <= 6; w++) m += minutosBloques(h[w] || []);
+  return m;
+}
+
+function textoHorario(plaza, cfg) {
+  const t = cfg.turnos[plaza.turno] || cfg.turnos.Matutino;
+  const h = horarioDe(plaza);
+  if (!h) return 'Turno completo · L–V ' + t.entrada + '–' + t.salida;
+  const n = ['', 'L', 'M', 'Mi', 'J', 'V', 'S'];
+  const dias = [];
+  for (let w = 1; w <= 6; w++) if (h[w] && h[w].length) dias.push(n[w] + ' ' + h[w].map((b) => b[0] + '–' + b[1]).join(', '));
+  return dias.join(' · ') + ' · ' + formatoHM(minutosSemana(plaza)) + ' h/sem';
+}
+
+// Minutos que el docente tenía programados entre dos fechas (sin contar feriados).
+function minutosProgramados(plaza, cfg, ini, fin, feriados) {
+  if (!ini || !fin || fin < ini) return 0;
+  let m = 0;
+  for (let d = ini; d <= fin; d = sumarDias(d, 1)) m += minutosBloques(bloquesDelDia(plaza, cfg, d, feriados));
+  return m;
+}
+
+function laboraEseDia(plaza, cfg, iso, feriados) { return bloquesDelDia(plaza, cfg, iso, feriados).length > 0; }
+
+// Hora de entrada que le toca ese día (para comparar la llegada). null si no labora.
+function entradaDelDia(plaza, cfg, iso, feriados) {
+  const b = bloquesDelDia(plaza, cfg, iso, feriados);
+  return b.length ? b[0][0] : null;
+}
+
+// Minutos de retraso (0 si llegó dentro de la tolerancia).
+function minutosTarde(hora, entrada, toleranciaMin) {
+  const h = horaAMin(hora), e = horaAMin(entrada);
+  if (h === null || e === null) return 0;
+  const diff = h - e;
+  return diff > (toleranciaMin || 0) ? diff : 0;
+}
+
+// Minutos que faltaron para terminar su jornada ese día.
+function minutosSalidaTemprana(hora, plaza, cfg, iso, feriados) {
+  const b = bloquesDelDia(plaza, cfg, iso, feriados);
+  if (!b.length) return 0;
+  const fin = horaAMin(b[b.length - 1][1]), h = horaAMin(hora);
+  if (fin === null || h === null) return 0;
+  return fin > h ? fin - h : 0;
+}
+
+// ---------------------------------------------------------------- plazas, saldos
+function plazasDe(plazas, docenteId, soloActivas) {
+  return (plazas || []).filter((p) => !p._del && p.docente === docenteId && (!soloActivas || p.estado !== 'Inactiva'));
+}
+function turnosDe(plazas, docenteId) { return plazasDe(plazas, docenteId, true).map((p) => p.turno); }
+function jornadaDePlaza(plaza, cfg) { return plaza && plaza.jornada_min > 0 ? plaza.jornada_min : cfg.jornadaMin; }
+
+// Jornada con que se expresa el saldo: si el docente labora en ambos turnos y el saldo es compartido, suma las dos jornadas.
+function jornadaSaldo(docenteId, plazas, cfg, turno) {
+  const act = plazasDe(plazas, docenteId, true);
+  if (cfg.saldoCompartido && act.length > 1) return act.reduce((a, p) => a + jornadaDePlaza(p, cfg), 0);
+  const p = act.find((x) => x.turno === turno) || act[0];
+  return jornadaDePlaza(p, cfg);
+}
+
+// Minutos de un permiso. Usa la jornada que tenía el docente al registrarlo (jornada_min); si falta, la actual.
+function minutosPermiso(p, jornadaFallback) {
+  return tiempoAMin(p.dias, p.horas, p.minutos, p.jornada_min > 0 ? p.jornada_min : jornadaFallback);
+}
+
+function tipoDe(tipos, id) { return (tipos || []).find((t) => t._id === id) || null; }
+
+// Saldo por tipo de permiso de un docente en un año. `hasta` (inclusive) calcula el saldo a una fecha;
+// `excluirId` ignora un permiso (al editarlo); `extra` suma permisos aún no guardados.
+function saldosDocente({ docenteId, anio, permisos, tipos, plazas, cfg, turno, hasta, excluirId, extra }) {
+  const J = jornadaSaldo(docenteId, plazas, cfg, turno);
+  const y0 = anio + '-01-01', y1 = hasta || anio + '-12-31';
+  const res = {};
+  for (const t of tipos || []) res[t._id] = { tipo: t, lim: t.limite_dias > 0 ? t.limite_dias * J : 0, usado: 0, cuenta: 0 };
+  const sumar = (p) => {
+    const r = res[p.tipo];
+    if (!r) return;
+    const pl = plazasDe(plazas, docenteId).find((x) => x.turno === p.turno);
+    r.usado += minutosPermiso(p, jornadaDePlaza(pl, cfg));
+    r.cuenta++;
+  };
+  for (const p of permisos || []) {
+    if (p._del || p.docente !== docenteId || p._id === excluirId || p.inicio < y0 || p.inicio > y1) continue;
+    if (!cfg.saldoCompartido && turno && p.turno !== turno) continue;
+    sumar(p);
+  }
+  for (const p of extra || []) sumar(p);
+  for (const k in res) { const r = res[k]; r.saldo = r.lim ? r.lim - r.usado : null; r.pct = r.lim ? Math.min(100, Math.max(0, (r.usado / r.lim) * 100)) : 0; }
+  return { jornada: J, tipos: res };
+}
+
+// ---------------------------------------------------------------- validación de un permiso
+// Devuelve { errores, avisos, derivados }. Los errores impiden guardar; los avisos solo informan.
+function reglasPermiso({ fila, nuevo, permisos, docentes, plazas, tipos, feriados, cfg, anio }) {
+  const errores = [], avisos = [];
+  const doc = (docentes || []).find((d) => d._id === fila.docente && !d._del);
+  const tipo = tipoDe(tipos, fila.tipo);
+  if (!doc) errores.push('El docente no existe.');
+  else if (nuevo && doc.estado === 'Inactivo') errores.push(doc.nombre + ' está deshabilitado: no se pueden registrar permisos nuevos.');
+  if (!tipo) errores.push('El tipo de permiso no existe.');
+  else if (nuevo && tipo.estado === 'Inactivo') errores.push('El tipo de permiso “' + tipo.nombre + '” está inactivo.');
+  const plaza = doc ? plazasDe(plazas, doc._id, true).find((p) => p.turno === fila.turno) : null;
+  if (doc && !plaza) errores.push(doc.nombre + ' no tiene plaza activa en el turno ' + fila.turno + '.');
+  if (!fila.inicio || !fila.fin) errores.push('Indique la fecha de inicio y la de fin.');
+  else {
+    if (fila.fin < fila.inicio) errores.push('La fecha de fin es anterior a la de inicio.');
+    if (anioDe(fila.inicio) !== anio) errores.push('La fecha de inicio es de ' + anioDe(fila.inicio) + ' y se está trabajando el año ' + anio + '. Cambie el año de trabajo.');
+  }
+  const jornada = jornadaDePlaza(plaza, cfg);
+  const dur = tiempoAMin(fila.dias, fila.horas, fila.minutos, fila.jornada_min > 0 ? fila.jornada_min : jornada);
+  if (!(dur > 0)) errores.push('Indique la duración del permiso (días, horas o minutos).');
+  if (fila.inicio && fila.fin && fila.fin >= fila.inicio && fila.dias > diasEntre(fila.inicio, fila.fin) + 1) errores.push('Los días del permiso (' + fila.dias + ') superan el rango de fechas.');
+
+  const otros = (permisos || []).filter((p) => !p._del && p.docente === fila.docente && p._id !== fila._id);
+  if (fila.inicio && fila.fin && fila.fin >= fila.inicio) {
+    for (const o of otros) {
+      if (o.fin < fila.inicio || o.inicio > fila.fin) continue;
+      const nom = (tipoDe(tipos, o.tipo) || {}).nombre || 'permiso';
+      if (fila.inicio !== fila.fin || o.inicio !== o.fin) errores.push('Ya tiene un permiso en esas fechas (' + nom + ' del ' + fmtFecha(o.inicio) + (o.fin !== o.inicio ? ' al ' + fmtFecha(o.fin) : '') + ').');
+      else avisos.push('Ese día ya tiene otro permiso (' + nom + '); verifique que no se repita.');
+    }
+  }
+  if (fila.id_permiso) {
+    const dup = otros.find((o) => o.id_permiso === fila.id_permiso);
+    if (dup) errores.push('El ID de permiso ' + fila.id_permiso + ' ya está registrado para este docente.');
+  }
+  if (tipo && tipo.limite_dias > 0 && dur > 0 && doc) {
+    const s = saldosDocente({ docenteId: doc._id, anio, permisos, tipos, plazas, cfg, turno: fila.turno, excluirId: fila._id }).tipos[tipo._id];
+    if (s && s.usado + dur > s.lim) {
+      const J = jornadaSaldo(doc._id, plazas, cfg, fila.turno);
+      errores.push('Excede el límite anual de «' + tipo.nombre + '» (' + tipo.limite_dias + ' días). Disponible: ' + formatoTiempo(Math.max(0, s.lim - s.usado), J) + '; este permiso: ' + formatoTiempo(dur, J) + '. El excedente corresponde a descuento y no se registra aquí.');
+    }
+  }
+  if (fila.inicio) {
+    const w = diaSemana(fila.inicio);
+    if (plaza && tieneHorarioPropio(plaza) && !laboraEseDia(plaza, cfg, fila.inicio, feriados)) avisos.push('Según su horario, no labora el ' + DIAS_NOMBRE[w].toLowerCase() + ' ' + fmtFecha(fila.inicio) + '.');
+    else if (w === 0 || w === 6) avisos.push('La fecha de inicio cae en fin de semana.');
+    if (feriados && feriados.has(fila.inicio)) avisos.push('La fecha de inicio es feriado.');
+  }
+  if (fila.inicio === fila.fin && !(fila.dias > 0) && dur > jornada) avisos.push('La duración supera una jornada completa (' + formatoTiempo(jornada, jornada) + '); exprésela en días.');
+  return { errores, avisos, derivados: { jornada_min: fila.jornada_min > 0 ? fila.jornada_min : jornada } };
+}
+
+// ---------------------------------------------------------------- validación de llegadas tardías / salidas / inasistencias
+function reglasAsistencia({ fila, nuevo, docentes, plazas, permisos, cfg, feriados, anio, hoy }) {
+  const errores = [], avisos = [];
+  const derivados = { minutos: fila.minutos || 0, hora: fila.hora || '' };
+  const doc = (docentes || []).find((d) => d._id === fila.docente && !d._del);
+  if (!doc) errores.push('El docente no existe.');
+  else if (nuevo && doc.estado === 'Inactivo') errores.push(doc.nombre + ' está deshabilitado.');
+  const plaza = doc ? plazasDe(plazas, doc._id, true).find((p) => p.turno === fila.turno) : null;
+  if (doc && !plaza) errores.push(doc.nombre + ' no tiene plaza activa en el turno ' + fila.turno + '.');
+  if (fila.fecha) {
+    if (anioDe(fila.fecha) !== anio) errores.push('La fecha es de ' + anioDe(fila.fecha) + ' y se está trabajando el año ' + anio + '.');
+    if (hoy && fila.fecha > hoy) errores.push('No se puede registrar una fecha futura.');
+  }
+  if (fila.tipo === 'Inasistencia') { derivados.minutos = 0; derivados.hora = ''; }
+  else if (fila.tipo === 'Llegada tardía') {
+    if (fila.hora && plaza && fila.fecha) {
+      const entrada = entradaDelDia(plaza, cfg, fila.fecha, feriados) || cfg.turnos[fila.turno].entrada;
+      derivados.minutos = minutosTarde(fila.hora, entrada, cfg.toleranciaMin);
+      if (derivados.minutos <= 0) errores.push('Llegó a las ' + fila.hora + ' y su entrada es ' + entrada + (cfg.toleranciaMin ? ' (tolerancia de ' + cfg.toleranciaMin + ' min)' : '') + ': no es llegada tardía.');
+    } else if (!(fila.minutos > 0)) errores.push('Indique la hora de llegada o los minutos de retraso.');
+  } else if (fila.tipo === 'Salida temprana') {
+    if (fila.hora && plaza && fila.fecha) {
+      derivados.minutos = minutosSalidaTemprana(fila.hora, plaza, cfg, fila.fecha, feriados);
+      if (derivados.minutos <= 0) errores.push('Salió a las ' + fila.hora + ', no antes de terminar su jornada.');
+    } else if (!(fila.minutos > 0)) errores.push('Indique la hora de salida o los minutos que faltaron.');
+  }
+  if (derivados.minutos > 720) errores.push('Los minutos no pueden pasar de 720.');
+  if (plaza && fila.fecha && !laboraEseDia(plaza, cfg, fila.fecha, feriados)) avisos.push('Según su horario, ese día no labora o es feriado.');
+  if (doc && fila.fecha) {
+    const p = (permisos || []).find((x) => !x._del && x.docente === doc._id && x.inicio <= fila.fecha && x.fin >= fila.fecha);
+    if (p && fila.tipo === 'Inasistencia') avisos.push('Ese día tiene un permiso registrado.');
+  }
+  return { errores, avisos, derivados };
+}
+
+// ---------------------------------------------------------------- expediente
+const EXP_CLASES_DOC = ['DUI', 'Título', 'Nombramiento / acuerdo', 'Constancia', 'Escalafón', 'Contrato', 'Certificado de salud', 'Solvencias', 'Evaluación', 'Otro'];
+const EXP_CLASES_HIST = ['Ingreso al magisterio', 'Ingreso al centro', 'Traslado', 'Cambio de nombramiento', 'Ascenso / cambio de categoría', 'Interinato cubierto', 'Licencia', 'Permuta', 'Reconocimiento', 'Sanción / amonestación', 'Otro'];
+const EXP_NIVELES = ['Bachillerato', 'Técnico', 'Profesorado', 'Licenciatura', 'Ingeniería', 'Especialidad', 'Maestría', 'Doctorado', 'Otro'];
+
+function diasHasta(fecha, hoy) { return diasEntre(hoy, fecha); }
+
+// Próximo cumpleaños: { dias, fecha, edad } (dias = 0 si es hoy).
+function proximoCumple(nacimiento, hoy) {
+  if (!nacimiento) return null;
+  const y = anioDe(hoy);
+  const en = (anio) => {
+    let md = nacimiento.slice(5);
+    if (md === '02-29' && !((anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0)) md = '02-28';
+    return anio + '-' + md;
+  };
+  let f = en(y);
+  if (f < hoy) f = en(y + 1);
+  return { dias: diasEntre(hoy, f), fecha: f, edad: anioDe(f) - anioDe(nacimiento) };
+}
+
+// Lista de verificación de qué le falta al expediente de un docente.
+function revisionExpediente(docente, exp, items) {
+  exp = exp || {};
+  const mios = (items || []).filter((i) => !i._del);
+  const tiene = (tipo, clase) => mios.some((i) => i.tipo === tipo && (!clase || i.clase === clase) && (i.enlace || i.sin_archivo));
+  const checks = [
+    ['DUI registrado', !!exp.dui], ['Teléfono', !!docente.telefono], ['Correo', !!docente.correo], ['Fecha de nacimiento', !!exp.nacimiento], ['Dirección', !!exp.direccion],
+    ['Contacto de emergencia', !!exp.emergencia_telefono], ['Escalafón', !!(exp.esc_nivel || exp.esc_categoria || exp.esc_numero)], ['NUP (AFP o INPEP)', !!exp.nup],
+    ['Afiliación al ISSS', !!exp.isss], ['Título registrado', mios.some((i) => i.tipo === 'Título')],
+    ['Copia del DUI', tiene('Documento', 'DUI')], ['Copia del título', tiene('Documento', 'Título') || tiene('Título')], ['Nombramiento o contrato', tiene('Documento', 'Nombramiento / acuerdo') || tiene('Documento', 'Contrato')],
+  ];
+  const ok = checks.filter((c) => c[1]).length;
+  return { checks, ok, total: checks.length, pct: Math.round((ok / checks.length) * 100) };
+}
+
+// ---------------------------------------------------------------- alertas del personal
+// nivel: 'bad' (urgente), 'warn' (atención), 'ok' (informativo, p. ej. cumpleaños).
+function alertasPersonal({ hoy, docentes, plazas, permisos, asistencias, tipos, expedientes, items, cfg, anio, horizonte }) {
+  const out = [];
+  const H = horizonte || 30;
+  const mes = hoy.slice(0, 7);
+  const add = (nivel, d, texto, clase, dias) => out.push({ nivel, docente: d._id, nombre: d.nombre, texto, clase, dias: dias === undefined ? 0 : dias });
+  const activos = (docentes || []).filter((d) => !d._del && d.estado !== 'Inactivo');
+  for (const d of activos) {
+    if (permisos) {
+      const s = saldosDocente({ docenteId: d._id, anio, permisos, tipos, plazas, cfg, turno: turnosDe(plazas, d._id)[0] });
+      for (const k in s.tipos) {
+        const r = s.tipos[k];
+        if (!r.lim || r.tipo.estado === 'Inactivo') continue;
+        if (r.saldo <= 0) add('bad', d, 'Sin saldo de «' + r.tipo.nombre + '»', 'saldo');
+        else if (r.saldo <= cfg.alertaSaldoDias * s.jornada && r.usado > 0) add('warn', d, 'Saldo bajo de «' + r.tipo.nombre + '»: ' + formatoTiempo(r.saldo, s.jornada, true), 'saldo');
+      }
+    }
+    if (asistencias) {
+      const mias = asistencias.filter((a) => !a._del && a.docente === d._id && a.fecha.slice(0, 7) === mes);
+      const nt = mias.filter((a) => a.tipo === 'Llegada tardía').length;
+      if (nt >= cfg.alertaTardias) add('warn', d, nt + ' llegadas tardías en ' + MESES_NOMBRE[Number(mes.slice(5)) - 1].toLowerCase(), 'tardias');
+      const ni = mias.filter((a) => a.tipo === 'Inasistencia' && !a.justificada).length;
+      if (ni) add('bad', d, ni + ' inasistencia(s) sin justificar en el mes', 'inasistencia');
+    }
+    if (d.vigencia) {
+      const n = diasHasta(d.vigencia, hoy);
+      if (n <= H) add(n < 0 ? 'bad' : 'warn', d, 'Nombramiento ' + (n < 0 ? 'venció el ' : 'vence el ') + fmtFecha(d.vigencia), 'nombramiento', n);
+    }
+    const exp = (expedientes || []).find((e) => !e._del && e.docente === d._id);
+    if (exp && exp.nacimiento) {
+      const c = proximoCumple(exp.nacimiento, hoy);
+      if (c && c.dias <= 7) add('ok', d, c.dias === 0 ? '¡Cumple ' + c.edad + ' años hoy!' : 'Cumple ' + c.edad + ' años el ' + fmtFecha(c.fecha), 'cumple', c.dias);
+    }
+    for (const it of items || []) {
+      if (it._del || it.docente !== d._id || !it.vence) continue;
+      const n = diasHasta(it.vence, hoy);
+      const lim = it.clase === 'Interinato cubierto' ? [-3, H] : [-3650, H];
+      if (n < lim[0] || n > lim[1]) continue;
+      const que = it.clase === 'Interinato cubierto' ? 'Interinato ' + (n < 0 ? 'terminó' : 'termina') : (it.tipo === 'Capacitación' ? 'Capacitación «' + it.nombre + '»' : (it.clase || it.tipo) + (it.nombre ? ' (' + it.nombre + ')' : '')) + (n < 0 ? ' venció' : ' vence');
+      add(n < 0 ? 'bad' : 'warn', d, que + ' el ' + fmtFecha(it.vence), 'vencimiento', n);
+    }
+  }
+  const peso = { bad: 0, warn: 1, ok: 2 };
+  return out.sort((a, b) => peso[a.nivel] - peso[b.nivel] || a.dias - b.dias || a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+// ---------------------------------------------------------------- estadísticas del año
+function resumenAnual({ anio, permisos, asistencias, plazas, tipos, cfg, docentes }) {
+  const porTipoMes = {};   // tipo -> 12 meses de minutos
+  for (const t of tipos || []) porTipoMes[t._id] = new Array(12).fill(0);
+  let permisosN = 0, permisosMin = 0;
+  const conPermiso = new Set();
+  for (const p of permisos || []) {
+    if (p._del || anioDe(p.inicio) !== anio) continue;
+    const pl = plazasDe(plazas, p.docente).find((x) => x.turno === p.turno);
+    const m = minutosPermiso(p, jornadaDePlaza(pl, cfg));
+    permisosN++; permisosMin += m; conPermiso.add(p.docente);
+    if (porTipoMes[p.tipo]) porTipoMes[p.tipo][Number(p.inicio.slice(5, 7)) - 1] += m;
+  }
+  const tardiasMes = new Array(12).fill(0), minTardeDoc = {};
+  let tardias = 0, minTarde = 0, inasist = 0, inasistSin = 0, salidas = 0;
+  for (const a of asistencias || []) {
+    if (a._del || anioDe(a.fecha) !== anio) continue;
+    if (a.tipo === 'Inasistencia') { inasist++; if (!a.justificada) inasistSin++; }
+    else if (a.tipo === 'Salida temprana') salidas++;
+    else { tardias++; minTarde += a.minutos || 0; tardiasMes[Number(a.fecha.slice(5, 7)) - 1]++; minTardeDoc[a.docente] = (minTardeDoc[a.docente] || 0) + (a.minutos || 0); }
+  }
+  const nombre = (id) => ((docentes || []).find((d) => d._id === id) || {}).nombre || '—';
+  const top = Object.keys(minTardeDoc).map((id) => ({ docente: id, nombre: nombre(id), minutos: minTardeDoc[id] })).sort((a, b) => b.minutos - a.minutos).slice(0, 10);
+  const porTipo = (tipos || []).map((t) => ({ tipo: t, minutos: porTipoMes[t._id].reduce((a, b) => a + b, 0) })).filter((x) => x.minutos > 0);
+  return { permisosN, permisosMin, docentesConPermiso: conPermiso.size, porTipoMes, porTipo, tardias, minTarde, tardiasMes, inasist, inasistSin, salidas, top };
+}
+
+function mesesDeAnio(anio) { return MESES_NOMBRE.map((n, i) => ({ n, desde: anio + '-' + String(i + 1).padStart(2, '0') + '-01', hasta: finDeMes(anio, i + 1) })); }
+function hhmm(min) { return minAHora(min); }
+
 // ===== compartido/esquema.js =====
 // Esquema declarativo de datos. Una sola definición alimenta el servidor (validación,
 // permisos, hojas de cálculo) y el navegador (listas, formularios, menú).
 // Para agregar un módulo: añadir una entrada a MODULOS. No requiere más código.
 //
 // ambito: 'g' = global (catálogos, un solo archivo) | 'a' = anual (un archivo por año fiscal)
-// campo:  { k, et (etiqueta), t (tipo), req, max, op (opciones), ref (módulo), def, min }
-// tipos:  texto textoLargo correo numero dinero(centavos) fecha(AAAA-MM-DD) lista bool ref(id)
+// campo:  { k, et (etiqueta), t (tipo), req, max, min, op (opciones), ref (módulo), def, pat (expresión regular), patMsg }
+// tipos:  texto textoLargo correo numero dinero(centavos) fecha(AAAA-MM-DD) hora(HH:MM) lista bool ref(id) color enlace(https) horario
+// etiqueta: campo (o lista de campos) que nombra a un registro en listas desplegables.
+// unicos:   [['campoA','campoB'], …] combinaciones que no pueden repetirse (el servidor las exige; los vacíos no cuentan).
+// protegido: true → no se puede eliminar un registro que otro módulo todavía usa (el servidor lo revisa en todos los años).
 // ui:     { seccion, icono, columnas } solo describe cómo se muestra; el servidor lo ignora.
+// Reglas de negocio (saldos, choques de horario, etc.) viven en reglas-*.js y las aplica el servidor al guardar.
+
 
 const TODOS = '*';
 const ADM = ['Director', 'Contador'];
+const REGISTRA = ['Director', 'Contador', 'Digitador'];             // registran permisos, asistencia y reservas
+const VE_PERSONAL = ['Director', 'Contador', 'Digitador'];          // datos de permisos y asistencia
+const VE_DIRECTORIO = ['Director', 'Contador', 'Digitador', 'Consulta'];
+const TEL = { pat: '^[267]\\d{3}-\\d{4}$', patMsg: 'use 8 dígitos que empiecen con 2, 6 o 7 (ej. 7123-4567)' };
 
 const MODULOS = {
   proveedores: {
@@ -170,6 +684,140 @@ const MODULOS = {
     ui: { seccion: 'Catálogos', icono: 'calendario', columnas: ['nombre', 'desde', 'hasta', 'estado'] },
   },
 
+  // ====================================================================== Personal docente
+  tipos_permiso: {
+    clave: 'tipos_permiso', titulo: 'Tipos de permiso', singular: 'Tipo de permiso', ambito: 'g', etiqueta: 'nombre', protegido: true,
+    unicos: [['codigo']],
+    campos: [
+      { k: 'codigo', et: 'Código (2 a 6 letras)', t: 'texto', req: true, max: 6, pat: '^[A-Z0-9]{2,6}$', patMsg: 'use de 2 a 6 letras mayúsculas o números (ej. PER)' },
+      { k: 'nombre', et: 'Nombre', t: 'texto', req: true, max: 80 },
+      { k: 'limite_dias', et: 'Límite anual en días (0 = sin límite)', t: 'numero', min: 0, max: 365, def: 0, req: true },
+      { k: 'color', et: 'Color en gráficos', t: 'color', def: '#2a78d6', req: true },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Activo', 'Inactivo'], def: 'Activo', req: true },
+    ],
+    permisos: { leer: VE_PERSONAL, escribir: ['Director'], eliminar: ['Director'] },
+    ui: { seccion: 'Catálogos', icono: 'permiso', columnas: ['codigo', 'nombre', 'limite_dias', 'estado'] },
+  },
+  feriados: {
+    clave: 'feriados', titulo: 'Feriados y asuetos', singular: 'Feriado', ambito: 'g', etiqueta: 'descripcion', unicos: [['fecha']],
+    campos: [
+      { k: 'fecha', et: 'Fecha', t: 'fecha', req: true },
+      { k: 'descripcion', et: 'Descripción', t: 'texto', req: true, max: 80 },
+    ],
+    permisos: { leer: TODOS, escribir: ADM, eliminar: ADM },
+    ui: { seccion: 'Catálogos', icono: 'bandera', columnas: ['fecha', 'descripcion'] },
+  },
+  docentes: {
+    clave: 'docentes', titulo: 'Docentes', singular: 'Docente', ambito: 'g', etiqueta: 'nombre', protegido: true, unicos: [['nip']],
+    campos: [
+      { k: 'nip', et: 'NIP o código de empleado', t: 'texto', req: true, max: 20, pat: '^[A-Za-z0-9-]{1,20}$', patMsg: 'solo letras, números y guion' },
+      { k: 'nombre', et: 'Nombre completo', t: 'texto', req: true, max: 120 },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Activo', 'Inactivo'], def: 'Activo', req: true },
+      { k: 'nombramiento', et: 'Tipo de nombramiento', t: 'lista', op: NOMBRAMIENTOS, def: NOMBRAMIENTOS[0], req: true },
+      { k: 'vigencia', et: 'Nombramiento vigente hasta', t: 'fecha' },
+      { k: 'sustituye', et: 'Cubre a (si es interino)', t: 'texto', max: 120 },
+      { k: 'ingreso', et: 'Fecha de ingreso al centro', t: 'fecha' },
+      { k: 'cargo', et: 'Cargo, especialidad o grados', t: 'texto', max: 200 },
+      Object.assign({ k: 'telefono', et: 'Teléfono principal', t: 'texto', max: 9 }, TEL),
+      Object.assign({ k: 'telefono2', et: 'Teléfono 2', t: 'texto', max: 9 }, TEL),
+      { k: 'correo', et: 'Correo principal', t: 'correo' },
+      { k: 'correo2', et: 'Correo 2', t: 'correo' },
+      { k: 'motivo_estado', et: 'Motivo del último cambio de estado', t: 'texto', max: 200 },
+      { k: 'fecha_estado', et: 'Fecha del cambio de estado', t: 'fecha' },
+      { k: 'notas', et: 'Notas', t: 'textoLargo', max: 500 },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ['Director'] },
+    ui: { columnas: ['nip', 'nombre', 'nombramiento', 'telefono', 'estado'] },
+  },
+  plazas: {
+    clave: 'plazas', titulo: 'Plazas por turno', singular: 'Plaza', ambito: 'g', etiqueta: ['turno'], protegido: true, unicos: [['docente', 'turno']],
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'turno', et: 'Turno', t: 'lista', op: TURNOS, req: true },
+      { k: 'forma_pago', et: 'Partida (forma de pago)', t: 'lista', op: PARTIDAS, def: 'SB', req: true },
+      { k: 'jornada_min', et: 'Jornada diaria en minutos (= 1 día de permiso)', t: 'numero', min: 30, max: 720, def: 300, req: true },
+      { k: 'horario', et: 'Horario propio (vacío = turno completo)', t: 'horario' },
+      { k: 'estado', et: 'Estado', t: 'lista', op: ['Activa', 'Inactiva'], def: 'Activa', req: true },
+    ],
+    permisos: { leer: VE_DIRECTORIO, escribir: ADM, eliminar: ['Director'] },
+    ui: { columnas: ['docente', 'turno', 'forma_pago', 'jornada_min', 'estado'] },
+  },
+  expedientes: {
+    clave: 'expedientes', titulo: 'Expedientes (datos personales y laborales)', singular: 'Expediente', ambito: 'g', etiqueta: 'dui', unicos: [['docente'], ['dui']],
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'dui', et: 'DUI', t: 'texto', max: 10, pat: '^\\d{8}-\\d$', patMsg: 'formato 00000000-0' },
+      { k: 'nup', et: 'NUP (AFP o INPEP)', t: 'texto', max: 20 },
+      { k: 'isss', et: 'Número de afiliación al ISSS', t: 'texto', max: 20 },
+      { k: 'afp', et: 'Previsional', t: 'lista', op: ['AFP Crecer', 'AFP Confía', 'INPEP', 'IPSFA', 'Otra'] },
+      { k: 'nacimiento', et: 'Fecha de nacimiento', t: 'fecha' },
+      { k: 'direccion', et: 'Dirección', t: 'textoLargo', max: 300 },
+      { k: 'emergencia_nombre', et: 'Contacto de emergencia', t: 'texto', max: 120 },
+      Object.assign({ k: 'emergencia_telefono', et: 'Teléfono de emergencia', t: 'texto', max: 9 }, TEL),
+      { k: 'emergencia_parentesco', et: 'Parentesco', t: 'texto', max: 40 },
+      { k: 'esc_nivel', et: 'Escalafón: nivel', t: 'texto', max: 40 },
+      { k: 'esc_categoria', et: 'Escalafón: categoría', t: 'texto', max: 40 },
+      { k: 'esc_numero', et: 'Escalafón: número', t: 'texto', max: 40 },
+      { k: 'especialidades', et: 'Especialidades (separadas por coma)', t: 'texto', max: 300 },
+      { k: 'notas', et: 'Notas', t: 'textoLargo', max: 500 },
+    ],
+    permisos: { leer: ADM, escribir: ADM, eliminar: ['Director'] },
+    ui: { columnas: ['docente', 'dui', 'nacimiento'] },
+  },
+  expediente_items: {
+    clave: 'expediente_items', titulo: 'Títulos, capacitaciones, documentos e historial', singular: 'Registro del expediente', ambito: 'g', etiqueta: 'nombre',
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'tipo', et: 'Tipo', t: 'lista', op: ['Título', 'Capacitación', 'Documento', 'Historial'], req: true },
+      { k: 'clase', et: 'Clase (DUI, Traslado, …)', t: 'texto', max: 60 },
+      { k: 'nombre', et: 'Nombre o descripción', t: 'texto', req: true, max: 150 },
+      { k: 'entidad', et: 'Institución o emisor', t: 'texto', max: 150 },
+      { k: 'nivel', et: 'Nivel (títulos)', t: 'lista', op: EXP_NIVELES },
+      { k: 'fecha', et: 'Fecha', t: 'fecha' },
+      { k: 'vence', et: 'Vence o termina', t: 'fecha' },
+      { k: 'enlace', et: 'Enlace al archivo escaneado (https)', t: 'enlace' },
+      { k: 'sin_archivo', et: 'Existe solo en papel', t: 'bool' },
+      { k: 'obs', et: 'Observaciones', t: 'textoLargo', max: 500 },
+    ],
+    permisos: { leer: ADM, escribir: ADM, eliminar: ADM },
+    ui: { columnas: ['docente', 'tipo', 'nombre', 'vence'] },
+  },
+  permisos: {
+    clave: 'permisos', titulo: 'Permisos', singular: 'Permiso', ambito: 'a', etiqueta: 'id_permiso',
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'turno', et: 'Turno', t: 'lista', op: TURNOS, req: true },
+      { k: 'tipo', et: 'Tipo de permiso', t: 'ref', ref: 'tipos_permiso', req: true },
+      { k: 'id_permiso', et: 'ID de permiso', t: 'texto', max: 30 },
+      { k: 'partida', et: 'Partida', t: 'lista', op: PARTIDAS },
+      { k: 'inicio', et: 'Fecha de inicio', t: 'fecha', req: true },
+      { k: 'fin', et: 'Fecha de fin', t: 'fecha', req: true },
+      { k: 'dias', et: 'Días', t: 'numero', min: 0, max: 365, def: 0 },
+      { k: 'horas', et: 'Horas', t: 'numero', min: 0, max: 100, def: 0 },
+      { k: 'minutos', et: 'Minutos', t: 'numero', min: 0, max: 59, def: 0 },
+      { k: 'jornada_min', et: 'Jornada vigente al registrar (min)', t: 'numero', min: 0, max: 720, def: 0 },
+      { k: 'obs', et: 'Observación o motivo', t: 'textoLargo', max: 500 },
+    ],
+    permisos: { leer: VE_PERSONAL, escribir: REGISTRA, eliminar: ADM },
+    ui: { columnas: ['docente', 'tipo', 'inicio', 'fin', 'dias', 'horas', 'minutos'] },
+  },
+  asistencia: {
+    clave: 'asistencia', titulo: 'Llegadas tardías, salidas e inasistencias', singular: 'Registro', ambito: 'a', etiqueta: 'fecha',
+    unicos: [['docente', 'turno', 'fecha', 'tipo']],
+    campos: [
+      { k: 'docente', et: 'Docente', t: 'ref', ref: 'docentes', req: true },
+      { k: 'turno', et: 'Turno', t: 'lista', op: TURNOS, req: true },
+      { k: 'fecha', et: 'Fecha', t: 'fecha', req: true },
+      { k: 'tipo', et: 'Tipo', t: 'lista', op: TIPOS_ASISTENCIA, req: true },
+      { k: 'hora', et: 'Hora de llegada o salida', t: 'hora' },
+      { k: 'minutos', et: 'Minutos', t: 'numero', min: 0, max: 720, def: 0 },
+      { k: 'justificada', et: 'Justificada', t: 'bool' },
+      { k: 'obs', et: 'Observación', t: 'textoLargo', max: 500 },
+    ],
+    permisos: { leer: VE_PERSONAL, escribir: REGISTRA, eliminar: ADM },
+    ui: { columnas: ['fecha', 'docente', 'tipo', 'hora', 'minutos', 'justificada'] },
+  },
+
   // Módulos que solo toca el servidor: nunca viajan por la sincronización.
   usuarios: {
     clave: 'usuarios', titulo: 'Usuarios', ambito: 'g', soloServidor: true, permisos: {},
@@ -200,12 +848,31 @@ const MODULOS = {
   },
 };
 
+// Configuración de la escuela (clave/valor). t: texto (por defecto) | hora | numero | lista (op).
 const CONFIG_CLAVES = [
-  { k: 'escuela_nombre', et: 'Nombre de la escuela', def: 'Centro Escolar' },
-  { k: 'escuela_codigo', et: 'Código de infraestructura', def: '' },
-  { k: 'escuela_direccion', et: 'Dirección', def: '' },
-  { k: 'escuela_telefono', et: 'Teléfono', def: '' },
-  { k: 'director_nombre', et: 'Nombre del director(a)', def: '' },
+  { k: 'escuela_nombre', et: 'Nombre de la escuela', def: 'Centro Escolar', grupo: 'Datos de la escuela' },
+  { k: 'escuela_codigo', et: 'Código de infraestructura', def: '', grupo: 'Datos de la escuela' },
+  { k: 'escuela_direccion', et: 'Dirección', def: '', grupo: 'Datos de la escuela' },
+  { k: 'escuela_telefono', et: 'Teléfono', def: '', grupo: 'Datos de la escuela' },
+  { k: 'escuela_distrito', et: 'Distrito educativo', def: '', grupo: 'Datos de la escuela' },
+  { k: 'escuela_zona', et: 'Zona (urbana o rural)', def: '', grupo: 'Datos de la escuela' },
+  { k: 'escuela_municipio', et: 'Municipio', def: '', grupo: 'Datos de la escuela' },
+  { k: 'escuela_lugar', et: 'Lugar para firmar los reportes (ciudad)', def: '', grupo: 'Datos de la escuela' },
+  { k: 'director_nombre', et: 'Nombre del director(a)', def: '', grupo: 'Datos de la escuela' },
+  { k: 'director_cargo', et: 'Cargo del director(a)', def: 'Director(a)', grupo: 'Datos de la escuela' },
+  { k: 'turno_mat_entrada', et: 'Matutino: hora de entrada', def: '07:00', t: 'hora', grupo: 'Turnos' },
+  { k: 'turno_mat_salida', et: 'Matutino: hora de salida', def: '12:00', t: 'hora', grupo: 'Turnos' },
+  { k: 'turno_mat_subdirector', et: 'Matutino: subdirector(a)', def: '', grupo: 'Turnos' },
+  { k: 'turno_mat_cargo', et: 'Matutino: cargo que firma', def: 'Subdirector(a)', grupo: 'Turnos' },
+  { k: 'turno_vesp_entrada', et: 'Vespertino: hora de entrada', def: '13:00', t: 'hora', grupo: 'Turnos' },
+  { k: 'turno_vesp_salida', et: 'Vespertino: hora de salida', def: '18:00', t: 'hora', grupo: 'Turnos' },
+  { k: 'turno_vesp_subdirector', et: 'Vespertino: subdirector(a)', def: '', grupo: 'Turnos' },
+  { k: 'turno_vesp_cargo', et: 'Vespertino: cargo que firma', def: 'Subdirector(a)', grupo: 'Turnos' },
+  { k: 'personal_jornada_horas', et: 'Horas que equivalen a 1 día de permiso', def: '5', t: 'numero', grupo: 'Reglas de personal' },
+  { k: 'personal_tolerancia_min', et: 'Minutos de tolerancia antes de contar llegada tardía', def: '0', t: 'numero', grupo: 'Reglas de personal' },
+  { k: 'personal_alerta_saldo_dias', et: 'Avisar cuando el saldo baje a (días)', def: '1', t: 'numero', grupo: 'Reglas de personal' },
+  { k: 'personal_alerta_tardias', et: 'Avisar con tantas llegadas tardías en el mes', def: '3', t: 'numero', grupo: 'Reglas de personal' },
+  { k: 'personal_saldo_ambos', et: 'Docentes en ambos turnos: saldo de permisos', def: 'compartido', t: 'lista', op: ['compartido', 'separado'], grupo: 'Reglas de personal' },
 ];
 
 function modulosSincronizables() {
@@ -261,7 +928,7 @@ function fusionar(actual, cambio, ahora, usuarioId) {
 // ============================================================================
 
 var API_VERSION = 1;
-var SERVIDOR_VERSION = '0.1.0+1617d6e3';
+var SERVIDOR_VERSION = '0.1.0+b7cad474';
 var DIAS_TOKEN = 14;               // duración de la sesión
 var MAX_CAMBIOS = 200;             // cambios por sincronización
 var LIMITE_FILAS = 1500;           // filas por respuesta (el cliente pide más si hace falta)
@@ -746,6 +1413,58 @@ function verificarRefs_(ctx, mod, valores, anio) {
   }
 }
 
+// Reglas de negocio por módulo (se registran en 35-reglas-*.gs). Cada una recibe
+//   (ctx, d, fila, actual, anio, info)  con info = { nuevo, cambios }
+// y lanza Err_('DATOS', mensaje) si no se debe guardar. Puede devolver { campo: valor } para completar campos derivados.
+var REGLAS_ = {};
+var REGLAS_ELIMINAR_ = {};
+
+function etiquetaCampo_(mod, k) {
+  for (var i = 0; i < mod.campos.length; i++) if (mod.campos[i].k === k) return mod.campos[i].et || k;
+  return k;
+}
+
+// Combinaciones que no pueden repetirse (mod.unicos). Los valores vacíos no cuentan.
+// Los textos se comparan sin importar mayúsculas ni espacios sobrantes (D-001 = d-001).
+function claveUnica_(v) { return typeof v === 'string' ? v.trim().toLowerCase() : v; }
+function verificarUnicos_(mod, d, fila) {
+  var us = mod.unicos || [];
+  for (var u = 0; u < us.length; u++) {
+    var combo = us[u], vacio = false;
+    for (var k = 0; k < combo.length; k++) if (fila[combo[k]] === '' || fila[combo[k]] === null || fila[combo[k]] === undefined) vacio = true;
+    if (vacio) continue;
+    for (var i = 0; i < d.filas.length; i++) {
+      var o = d.filas[i];
+      if (o._del || o._id === fila._id) continue;
+      var igual = true;
+      for (var j = 0; j < combo.length; j++) if (claveUnica_(o[combo[j]]) !== claveUnica_(fila[combo[j]])) { igual = false; break; }
+      if (igual) throw Err_('DATOS', 'Ya existe un registro con ' + combo.map(function (x) { return etiquetaCampo_(mod, x).toLowerCase(); }).join(' + ') + ' igual.');
+    }
+  }
+}
+
+// ¿Algún otro módulo todavía usa este registro? (módulos con protegido: true no se eliminan mientras tengan uso)
+function usosDe_(ctx, mod, id, anio) {
+  var usos = {};
+  var anios = mod.ambito === 'a' ? [Number(anio)] : listarAnios_();
+  Object.keys(MODULOS).forEach(function (k) {
+    var m = MODULOS[k];
+    if (m.soloServidor || m.clave === mod.clave) return;
+    var cs = m.campos.filter(function (c) { return c.t === 'ref' && c.ref === mod.clave; });
+    if (!cs.length) return;
+    if (mod.ambito === 'a' && m.ambito !== 'a') return;
+    var buckets = m.ambito === 'g' ? [0] : anios;
+    buckets.forEach(function (a) {
+      var dd = cargarMod_(ctx, m, a);
+      dd.filas.forEach(function (f) {
+        if (f._del) return;
+        for (var i = 0; i < cs.length; i++) if (f[cs[i].k] === id) { usos[m.titulo] = (usos[m.titulo] || 0) + 1; return; }
+      });
+    });
+  });
+  return usos;
+}
+
 function procesarCambio_(ctx, c) {
   var opid = c && typeof c.opid === 'string' ? c.opid : '';
   try {
@@ -766,6 +1485,14 @@ function procesarCambio_(ctx, c) {
       if (v.errores.length) throw Err_('DATOS', v.errores.map(function (e) { return e.mensaje; }).join('; '));
       verificarRefs_(ctx, mod, v.valores, c.anio);
     }
+    if (c.eliminar && actual && !actual._del) {
+      if (mod.protegido) {
+        var usos = usosDe_(ctx, mod, c.id, c.anio);
+        var lista = Object.keys(usos).map(function (t) { return usos[t] + ' en «' + t + '»'; });
+        if (lista.length) throw Err_('DATOS', 'No se puede eliminar “' + (actual[Array.isArray(mod.etiqueta) ? mod.etiqueta[0] : mod.etiqueta] || mod.singular) + '”: todavía se usa (' + lista.join(', ') + '). Márquelo como inactivo en su lugar.');
+      }
+      if (REGLAS_ELIMINAR_[mod.clave]) REGLAS_ELIMINAR_[mod.clave](ctx, d, actual, Number(c.anio) || 0);
+    }
     var r = fusionar(actual, { campos: v ? v.valores : {}, eliminar: !!c.eliminar, base: c.base }, ts_(ctx), ctx.usuario._id);
     if (r.estado === 'rechazado') throw Err_('DATOS', r.mensaje);
 
@@ -776,13 +1503,27 @@ function procesarCambio_(ctx, c) {
       if (full.errores.length) throw Err_('DATOS', full.errores.map(function (e) { return e.mensaje; }).join('; '));
     }
 
+    if (r.estado === 'creado' || r.aplicados.length) {
+      r.fila._id = actual ? actual._id : c.id;
+      verificarUnicos_(mod, d, r.fila);
+      var regla = REGLAS_[mod.clave];
+      if (regla) {
+        var derivados = regla(ctx, d, r.fila, actual, Number(c.anio) || 0, { nuevo: r.estado === 'creado', cambios: r.aplicados });
+        for (var dk in derivados || {}) {
+          if (r.fila[dk] !== derivados[dk]) { r.fila[dk] = derivados[dk]; r.fila._cv[dk] = ts_(ctx); if (r.despues) r.despues[dk] = derivados[dk]; }
+        }
+      }
+    }
+
     if (r.estado === 'creado') {
       r.fila._id = c.id; r.fila._creado = ahoraLocal_(ts_(ctx));
       agregarFila_(d, r.fila);
       bit_(ctx, 'crear', mod.clave, c.id, r.despues);
     } else if (r.estado === 'eliminado') {
       reemplazarFila_(d, r.fila);
-      bit_(ctx, 'eliminar', mod.clave, c.id, null);
+      var snap = {};
+      for (var sk = 0; sk < mod.campos.length; sk++) snap[mod.campos[sk].k] = actual[mod.campos[sk].k];
+      bit_(ctx, 'eliminar', mod.clave, c.id, { motivo: typeof c.motivo === 'string' ? c.motivo.slice(0, 200) : '', registro: snap });
     } else if (r.aplicados.length) {
       reemplazarFila_(d, r.fila);
       var det = {};
@@ -808,6 +1549,7 @@ function accionSync_(ctx, p) {
   if (cambios.length > MAX_CAMBIOS) throw Err_('DATOS', 'Demasiados cambios en una sincronización (máximo ' + MAX_CAMBIOS + ').');
   var anio = Number(p.anio) || 0;
   var resultados = [];
+  sembrarPersonal_(ctx, anio);
   if (cambios.length) {
     conBloqueo_(function () {
       PROPS_ = null;
@@ -872,12 +1614,92 @@ function accionConfigGuardar_(ctx, p) {
   var filas = [];
   CONFIG_CLAVES.forEach(function (c) {
     var v = c.k in datos ? String(datos[c.k]).trim().slice(0, 200) : actual[c.k];
+    if (v !== '' && c.t === 'hora' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw Err_('DATOS', c.et + ': use el formato HH:MM (ej. 07:30).');
+    if (v !== '' && c.t === 'numero' && !(Number(v.replace(',', '.')) >= 0 && Number(v.replace(',', '.')) <= 1000)) throw Err_('DATOS', c.et + ': escriba un número (0 o más).');
+    if (v !== '' && c.t === 'lista' && c.op.indexOf(v) < 0) throw Err_('DATOS', c.et + ': opción no válida.');
     filas.push([c.k, v]);
   });
   conBloqueo_(function () { h.getRange(1, 1, filas.length, 2).setValues(filas); });
   bit_(ctx, 'config_guardar', '', '', datos);
   return { config: leerConfig_(ctx) };
 }
+
+// ===== servidor/35-reglas-personal.gs =====
+// ---------- Reglas de negocio del personal docente (el servidor decide; la web solo avisa antes) ----------
+
+function confPersonal_(ctx) { return ctx.confP || (ctx.confP = configPersonal(leerConfig_(ctx))); }
+function vivas_(ctx, clave, anio) {
+  return cargarMod_(ctx, MODULOS[clave], anio).filas.filter(function (f) { return !f._del; });
+}
+function hoyLocal_() { return ahoraLocal_().slice(0, 10); }
+function exigir_(res) { if (res.errores.length) throw Err_('DATOS', res.errores.join(' ')); }
+// `id` fijo para lo sembrado: así un respaldo restaurado en un servidor nuevo no duplica tipos ni feriados.
+function nuevaFilaSistema_(ctx, campos, id) {
+  var r = fusionar(null, { campos: campos }, ts_(ctx), 'sistema');
+  r.fila._id = id || uid();
+  r.fila._creado = ahoraLocal_(ts_(ctx));
+  return r.fila;
+}
+
+// Primera vez: tipos de permiso predeterminados. Cada año: feriados propuestos (el Director los ajusta).
+function sembrarPersonal_(ctx, anio) {
+  var P = props_();
+  var faltaTipos = !P.SEM_TIPOS;
+  var faltaFer = anio >= 2020 && anio <= 2100 && !P['SEM_FER_' + anio] && !!P['ID_ANIO_' + anio];
+  if (!faltaTipos && !faltaFer) return;
+  conBloqueo_(function () {
+    PROPS_ = null;
+    var marcas = {}, n = 0;
+    if (!prop_('SEM_TIPOS')) {
+      var dt = cargarMod_(ctx, MODULOS.tipos_permiso, 0);
+      TIPOS_PERMISO_BASE.forEach(function (t) {
+        if (dt.filas.some(function (f) { return !f._del && f.codigo === t.codigo; })) return;
+        agregarFila_(dt, nuevaFilaSistema_(ctx, { codigo: t.codigo, nombre: t.nombre, limite_dias: t.limite_dias, color: t.color, estado: 'Activo' }, 'tipoperm' + String(t.codigo).toLowerCase())); n++;
+      });
+      marcas.SEM_TIPOS = '1';
+    }
+    if (anio && !prop_('SEM_FER_' + anio) && prop_('ID_ANIO_' + anio)) {
+      var df = cargarMod_(ctx, MODULOS.feriados, 0);
+      feriadosPredeterminados(anio).forEach(function (f) {
+        if (df.filas.some(function (x) { return !x._del && x.fecha === f.fecha; })) return;
+        agregarFila_(df, nuevaFilaSistema_(ctx, { fecha: f.fecha, descripcion: f.descripcion }, 'feriado' + f.fecha.replace(/-/g, ''))); n++;
+      });
+      marcas['SEM_FER_' + anio] = '1';
+    }
+    volcar_(ctx);
+    setProps_(marcas);
+    if (n) bit_(ctx, 'sembrado', 'personal', '', { registros: n, anio: anio });
+  });
+}
+
+// ---------- permisos ----------
+REGLAS_.permisos = function (ctx, d, fila, actual, anio, info) {
+  if (!info.nuevo && info.cambios.every(function (k) { return k === 'obs' || k === 'partida'; })) return {};
+  var res = reglasPermiso({
+    fila: fila, nuevo: info.nuevo, permisos: d.filas, docentes: vivas_(ctx, 'docentes', 0), plazas: vivas_(ctx, 'plazas', 0),
+    tipos: vivas_(ctx, 'tipos_permiso', 0), feriados: conjuntoFeriados(vivas_(ctx, 'feriados', 0)), cfg: confPersonal_(ctx), anio: anio,
+  });
+  exigir_(res);
+  return { jornada_min: res.derivados.jornada_min };
+};
+
+// ---------- llegadas tardías, salidas tempranas e inasistencias ----------
+REGLAS_.asistencia = function (ctx, d, fila, actual, anio, info) {
+  var res = reglasAsistencia({
+    fila: fila, nuevo: info.nuevo, docentes: vivas_(ctx, 'docentes', 0), plazas: vivas_(ctx, 'plazas', 0), permisos: vivas_(ctx, 'permisos', anio),
+    cfg: confPersonal_(ctx), feriados: conjuntoFeriados(vivas_(ctx, 'feriados', 0)), anio: anio, hoy: hoyLocal_(),
+  });
+  exigir_(res);
+  return { minutos: res.derivados.minutos, hora: res.derivados.hora };
+};
+
+// ---------- tipos de permiso: el código no cambia una vez creado (los reportes se basan en él) ----------
+REGLAS_.tipos_permiso = function (ctx, d, fila, actual) {
+  if (actual && actual.codigo !== fila.codigo) throw Err_('DATOS', 'El código de un tipo de permiso no se puede cambiar. Cree uno nuevo e inactive este.');
+  return {};
+};
+
+// ---------- expedientes: un solo expediente por docente (ya lo exigen los únicos); el DUI se valida en el esquema ----------
 
 // ===== servidor/40-bitacora.gs =====
 // ---------- Bitácora (solo se agrega, nunca se edita ni se borra desde la aplicación) ----------

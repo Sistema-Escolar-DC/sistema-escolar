@@ -140,12 +140,13 @@ export class Datos {
     return { id: nuevoId };
   }
 
-  async eliminar(clave, id) {
+  // motivo: texto libre que queda en la bitácora junto con una copia del registro eliminado.
+  async eliminar(clave, id, motivo = '') {
     const mod = MODULOS[clave];
     const actual = await this.obtener(clave, id);
     await this.alm.encolar({
       opid: uid(), mod: clave, anio: mod.ambito === 'a' ? this.getAnio() : 0, id, campos: {},
-      base: actual ? actual._upd_srv || 0 : 0, nuevo: false, eliminar: true, en: Date.now(),
+      base: actual ? actual._upd_srv || 0 : 0, nuevo: false, eliminar: true, motivo: String(motivo || '').slice(0, 200), en: Date.now(),
     });
     bus.emit('datos', { mod: clave });
   }

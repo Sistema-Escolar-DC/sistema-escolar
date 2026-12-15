@@ -163,20 +163,22 @@ test('respaldo JSON: exporta sin secretos y restaura solo lo que falta', async (
   await a.datos.guardar('periodos', null, { nombre: 'Enero', desde: '2026-01-01', hasta: '2026-01-31' });
   await a.sync.ejecutar();
   const resp = await a.datos.exportar(dir);
-  assert.equal(resp.total, 3); assert.ok(!('usuarios' in resp.filas) && !JSON.stringify(resp).match(/"hash"|"sal"/));
+  const sembradas = resp.total - 3;                              // tipos de permiso y feriados que el servidor siembra solo
+  assert.ok(sembradas > 0 && ['tipos_permiso', 'feriados'].every((m) => resp.filas[m].length > 0));
+  assert.equal(resp.total, 3 + sembradas); assert.ok(!('usuarios' in resp.filas) && !JSON.stringify(resp).match(/"hash"|"sal"/));
 
   const nuevo = mundo();                                          // servidor vacío (desastre)
   const b = nuevo.equipo(nuevo.dir);
   const r1 = await b.datos.importar(JSON.parse(JSON.stringify(resp)), nuevo.dir);
-  assert.equal(r1.agregadas, 3);
+  assert.equal(r1.agregadas, 3 + sembradas);
   await b.sync.ejecutar();
   assert.equal((await b.datos.lista('rubros'))[0].precio, 2500);
   const r2 = await b.datos.importar(JSON.parse(JSON.stringify(resp)), nuevo.dir);
-  assert.equal(r2.agregadas, 0); assert.equal(r2.existentes, 3);
+  assert.equal(r2.agregadas, 0); assert.equal(r2.existentes, 3 + sembradas);
   await assert.rejects(b.datos.importar({ formato: 'otro' }, nuevo.dir), /no es un respaldo válido/);
   await assert.rejects(b.datos.importar({ ...resp, anio: 1999 }, nuevo.dir), /año/);
   const mala = JSON.parse(JSON.stringify(resp)); mala.filas.rubros[0]._id = 'x'; mala.filas.proveedores[0].nombre = '';
   const otro = mundo();
   const r3 = await otro.equipo(otro.dir).datos.importar(mala, otro.dir);
-  assert.deepEqual([r3.agregadas, r3.invalidas], [1, 2], 'las filas inválidas se descartan, el resto se restaura');
+  assert.deepEqual([r3.agregadas, r3.invalidas], [1 + sembradas, 2], 'las filas inválidas se descartan, el resto se restaura');
 });

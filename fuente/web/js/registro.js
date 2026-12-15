@@ -2,8 +2,10 @@
 //   defMod(def)                      módulo de datos (lista y formulario se generan solos)
 //   defView(ruta, titulo, render, o) pantalla propia; render(contenedor, app) puede devolver una función de limpieza
 //   defMenu(seccion, items)          entradas del menú lateral
+//   defRegla(clave, fn)              validación previa en pantalla: fn(app, datos, fila) → { errores: [], avisos: [] }
 const modulos = new Map();
 const vistas = new Map();
+const reglas = new Map();
 const menu = [];
 
 export function defMod(def) {
@@ -19,6 +21,9 @@ export function defMenu(seccion, items) {
   for (const it of items) menu.push({ seccion, ...it });
 }
 
+export function defRegla(clave, fn) { reglas.set(clave, fn); }
+
+export const reglaDe = (clave) => reglas.get(clave);
 export const modulo = (clave) => modulos.get(clave);
 export const vistaDe = (ruta) => vistas.get(ruta);
 export const itemsMenu = () => menu.slice();

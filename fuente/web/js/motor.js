@@ -1,7 +1,8 @@
 // Motor declarativo de pantallas: lista (búsqueda, filtro, orden, paginación, CSV) y formulario
 // generados a partir de la definición del módulo.
 import { esc, $, $$, modal, confirmar, toast, descargar, icono, bus, formatoFecha, debounce } from './util.js';
-import { formatoDinero, centavosATexto, aCentavos, normalizar, validarFila } from './compartido/comun.js';
+import { formatoDinero, centavosATexto, aCentavos, normalizar, validarFila, etiquetaDe } from './compartido/comun.js';
+import { reglaDe } from './registro.js';
 
 const PAGINA = 100;
 
@@ -12,6 +13,7 @@ export function textoCelda(c, v, refs) {
     case 'fecha': return formatoFecha(v);
     case 'bool': return v ? 'Sí' : 'No';
     case 'ref': return (refs[c.k] && refs[c.k].get(v)) || '(eliminado)';
+    case 'horario': return 'Horario propio';
     default: return String(v);
   }
 }
@@ -21,8 +23,10 @@ async function cargarRefs(app, mod) {
   for (const c of mod.campos.filter((x) => x.t === 'ref')) {
     const rm = app.esquema[c.ref];
     const filas = await app.datos.lista(c.ref, { conBorrados: true });
-    refs[c.k] = new Map(filas.map((f) => [f._id, f[rm.etiqueta] || f._id]));
-    refs[c.k].activas = filas.filter((f) => !f._del).sort((a, b) => String(a[rm.etiqueta]).localeCompare(String(b[rm.etiqueta]), 'es'));
+    refs[c.k] = new Map(filas.map((f) => [f._id, etiquetaDe(rm, f) || f._id]));
+    // en las listas desplegables solo se ofrece lo que sigue activo (el valor ya guardado siempre se conserva)
+    refs[c.k].activas = filas.filter((f) => !f._del).sort((a, b) => etiquetaDe(rm, a).localeCompare(etiquetaDe(rm, b), 'es', { numeric: true }));
+    refs[c.k].vigentes = (f) => f.estado !== 'Inactivo' && f.estado !== 'Inactiva';
   }
   return refs;
 }
@@ -31,6 +35,8 @@ function celdaHtml(c, v, refs) {
   const t = esc(textoCelda(c, v, refs));
   if (c.t === 'lista' && c.k === 'estado') return `<span class="tag ${v === 'Activo' || v === 'Abierto' ? 'ok' : 'off'}">${t}</span>`;
   if (c.t === 'lista') return `<span class="tag b2">${t}</span>`;
+  if (c.t === 'color') return `<span class="swatch" style="background:${/^#[0-9a-f]{6}$/i.test(v) ? v : '#ccc'}"></span> ${t}`;
+  if (c.t === 'enlace' && /^https:\/\//i.test(String(v))) return `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">Abrir</a>`;
   return t;
 }
 
@@ -94,7 +100,7 @@ export function renderLista(app, mod, cont) {
     else if (t.hasAttribute('data-ver')) abrirFormulario(app, mod, filas.find((f) => f._id === id));
     else if (t.hasAttribute('data-del')) {
       const f = filas.find((x) => x._id === id);
-      if (await confirmar(`¿Eliminar “${f[mod.etiqueta] || 'este registro'}”? Quedará registrado en la bitácora.`, { si: 'Eliminar', peligro: true })) {
+      if (await confirmar(`¿Eliminar “${etiquetaDe(mod, f) || 'este registro'}”? Quedará registrado en la bitácora.`, { si: 'Eliminar', peligro: true })) {
         await app.datos.eliminar(mod.clave, id); toast('Eliminado', 'ok'); app.sync.pedir();
       }
     } else if (t.dataset.pag) { est.pag += Number(t.dataset.pag); pintar(); }
@@ -126,11 +132,15 @@ function campoHtml(c, v, refs, solo) {
   switch (c.t) {
     case 'textoLargo': ctl = `<textarea class="i" id="${id}" rows="3" maxlength="${c.max || 2000}" ${dis}>${esc(v || '')}</textarea>`; break;
     case 'lista': ctl = `<select class="i" id="${id}" ${dis}>${c.req ? '' : '<option value=""></option>'}${c.op.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; break;
-    case 'ref': ctl = `<select class="i" id="${id}" ${dis}><option value=""></option>${refs[c.k].activas.map((f) => `<option value="${f._id}" ${f._id === v ? 'selected' : ''}>${esc(refs[c.k].get(f._id))}</option>`).join('')}</select>`; break;
+    case 'ref': ctl = `<select class="i" id="${id}" ${dis}><option value=""></option>${refs[c.k].activas.filter((f) => f._id === v || refs[c.k].vigentes(f)).map((f) => `<option value="${f._id}" ${f._id === v ? 'selected' : ''}>${esc(refs[c.k].get(f._id))}</option>`).join('')}</select>`; break;
     case 'bool': return `<label class="f chk"><input type="checkbox" id="${id}" ${v ? 'checked' : ''} ${dis}> ${esc(c.et)}</label>`;
     case 'fecha': ctl = `<input class="i" type="date" id="${id}" value="${esc(v || '')}" ${dis}>`; break;
+    case 'hora': ctl = `<input class="i" type="time" id="${id}" value="${esc(v || '')}" ${dis}>`; break;
+    case 'color': ctl = `<input class="i" type="color" id="${id}" value="${esc(v || '#2a78d6')}" ${dis}>`; break;
+    case 'enlace': ctl = `<input class="i" type="url" id="${id}" value="${esc(v || '')}" maxlength="500" placeholder="https://" autocomplete="off" ${dis}>`; break;
+    case 'horario': ctl = `<textarea class="i pre" id="${id}" rows="3" placeholder='{"1":[["07:00","12:00"]]}' ${dis}>${esc(v || '')}</textarea>`; break;
     case 'dinero': ctl = `<input class="i num" inputmode="decimal" id="${id}" value="${v == null ? '' : centavosATexto(v)}" placeholder="0.00" autocomplete="off" ${dis}>`; break;
-    case 'numero': ctl = `<input class="i num" type="number" step="1" id="${id}" value="${v == null ? '' : v}" ${dis}>`; break;
+    case 'numero': ctl = `<input class="i num" type="number" step="1" ${c.min !== undefined ? `min="${c.min}"` : ''} ${c.max !== undefined ? `max="${c.max}"` : ''} id="${id}" value="${v == null ? '' : v}" ${dis}>`; break;
     default: ctl = `<input class="i" type="${c.t === 'correo' ? 'email' : 'text'}" id="${id}" value="${esc(v || '')}" maxlength="${c.max || 200}" autocomplete="off" ${dis}>`;
   }
   return `<label class="f ${c.t === 'textoLargo' ? 'full' : ''}">${lbl}${ctl}<span class="ferr" data-err="${c.k}"></span></label>`;
@@ -144,13 +154,17 @@ function leerCampo(el, c) {
   return raw;
 }
 
-export async function abrirFormulario(app, mod, fila) {
+// opciones.inicial: valores de partida para un registro nuevo (por ejemplo, el docente ya elegido).
+// opciones.ocultos: campos que no se muestran y conservan su valor inicial (o el del registro).
+// opciones.alGuardar(id): se llama después de guardar.
+export async function abrirFormulario(app, mod, fila, opciones = {}) {
+  const inicial = opciones.inicial || {}, ocultos = opciones.ocultos || [];
   const editar = !!fila;
   const solo = editar ? !app.puede(mod.clave, 'escribir') : false;
   const refs = await cargarRefs(app, mod);
   const m = modal({
     titulo: `${solo ? 'Ver' : editar ? 'Editar' : 'Nuevo'} · ${mod.singular || mod.titulo}`,
-    cuerpo: `<div class="fgrid">${mod.campos.map((c) => campoHtml(c, fila ? fila[c.k] : (c.def !== undefined ? c.def : undefined), refs, solo)).join('')}</div><div class="alert warn hidden" data-msg style="margin-top:12px"></div>`,
+    cuerpo: `<div class="fgrid">${mod.campos.filter((c) => !ocultos.includes(c.k)).map((c) => campoHtml(c, fila ? fila[c.k] : (c.k in inicial ? inicial[c.k] : (c.def !== undefined ? c.def : undefined)), refs, solo)).join('')}</div><div class="alert warn hidden" data-msg style="margin-top:12px"></div>`,
     pie: `<button class="btn" data-cerrar2>${solo ? 'Cerrar' : 'Cancelar'}</button>${solo ? '' : '<button class="btn primary" data-guardar>Guardar</button>'}`,
   });
   m.el.querySelector('[data-cerrar2]').onclick = m.cerrar;
@@ -158,6 +172,7 @@ export async function abrirFormulario(app, mod, fila) {
   const guardar = async () => {
     const datos = {}, errores = [];
     for (const c of mod.campos) {
+      if (ocultos.includes(c.k)) { datos[c.k] = fila ? fila[c.k] : inicial[c.k]; continue; }
       const v = leerCampo($(`#f_${c.k}`, m.el), c);
       if (typeof v === 'number' && Number.isNaN(v)) errores.push({ k: c.k, mensaje: 'Monto inválido. Escriba por ejemplo 12.50' }); else datos[c.k] = v;
     }
@@ -169,10 +184,17 @@ export async function abrirFormulario(app, mod, fila) {
       return;
     }
     try {
+      const extra = reglaDe(mod.clave);
+      if (extra) {
+        const x = (await extra(app, datos, fila)) || {};
+        if (x.errores && x.errores.length) { const a = $('[data-msg]', m.el); a.textContent = x.errores.join(' '); a.classList.remove('hidden'); return; }
+        if (x.avisos && x.avisos.length && !(await confirmar('Avisos: ' + x.avisos.join(' · ') + ' ¿Guardar de todos modos?', { si: 'Guardar' }))) return;
+      }
       const r = await app.datos.guardar(mod.clave, fila && fila._id, datos);
       m.cerrar();
       toast(r.sinCambios ? 'Sin cambios' : 'Guardado', 'ok');
       app.sync.pedir();
+      if (opciones.alGuardar) opciones.alGuardar(r.id);
     } catch (e) { const a = $('[data-msg]', m.el); a.textContent = e.message; a.classList.remove('hidden'); }
   };
   m.el.querySelector('[data-guardar]').onclick = guardar;

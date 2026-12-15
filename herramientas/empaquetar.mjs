@@ -3,11 +3,15 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 
-const COMPARTIDOS = ['comun.js', 'esquema.js', 'fusion.js'];
+// Orden de concatenación: lo que se usa al cargar (constantes) debe ir antes de quien lo usa.
+const COMPARTIDOS = ['comun.js', 'reglas-personal.js', 'esquema.js', 'fusion.js'];
 
 export function quitarModulos(fuente, nombre) {
-  if (/^\s*import\s/m.test(fuente)) throw new Error(`${nombre}: los archivos compartidos no pueden usar import`);
-  return fuente.replace(/^export\s+(const|let|function|class)\s/gm, '$1 ');
+  // Solo se permite importar otro archivo compartido (`import { a } from './comun.js';` en una línea): en el servidor todo
+  // comparte un mismo ámbito, así que esas líneas se quitan.
+  const sinImports = fuente.replace(/^import\s+\{[^}]*\}\s+from\s+'\.\/[a-z-]+\.js';?[ \t]*$/gm, '');
+  if (/^\s*import\s/m.test(sinImports)) throw new Error(`${nombre}: los archivos compartidos solo pueden importar otro archivo compartido (./nombre.js)`);
+  return sinImports.replace(/^export\s+(const|let|function|class)\s/gm, '$1 ');
 }
 
 export function empaquetarServidor(raiz, version) {
