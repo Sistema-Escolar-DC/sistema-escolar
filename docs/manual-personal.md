@@ -6,7 +6,7 @@ Pensada para el Director, el Contador y quien digita. Todo funciona sin conexió
 
 1. **Configuración** (solo Director): nombre de la escuela, horas de cada turno, subdirectores, tolerancia de llegada tardía, horas que equivalen a un día de permiso (5 por defecto) y cuándo avisar de saldos bajos.
 2. **Catálogos → Tipos de permiso y Feriados:** ya vienen cargados (PER, MIS, ENF, DUE, INC y los feriados nacionales). Ajuste límites, colores y fechas de su escuela, por ejemplo las fiestas agostinas.
-3. **Personal → Docentes:** cree a cada docente con su plaza por turno (partida, horas por día y, si no trabaja el turno completo, su horario propio).
+3. **Personal → Docentes:** cree a cada docente con su plaza por turno (partida, horas por día y, si no trabaja el turno completo, su horario propio). Para practicar antes de cargar los reales, use «Cargar datos de ejemplo» (en Docentes o Registrar permisos): agrega 8 docentes inventados con permisos, horarios, comités y agenda. Con «Quitar datos de ejemplo» (Director) desaparecen sin tocar lo real.
 
 ## Día a día
 

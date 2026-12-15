@@ -51,7 +51,7 @@ defView('asistencia', 'Llegadas tardías e inasistencias', (cont, app) => {
       }).join('') || '<tr><td colspan="10" class="empty">No hay docentes con plaza activa en este turno.</td></tr>'}</tbody></table></div>
       <div class="row between" style="margin-top:10px"><span class="small muted" id="dsum"></span>${puedeEsc ? '<div class="row"><button class="btn" data-descartar>Descartar cambios</button><button class="btn primary" data-guardar-dia>Guardar día</button></div>' : ''}</div></div>`;
     aplicarFiltro(); resumir();
-    $$('#dgrid tbody tr', cont).forEach(pintarFila);
+    $$('#dgrid tbody tr[data-id]', cont).forEach(pintarFila);
   };
   const leerFila = (tr) => {
     const g = (k) => $(`[data-f="${k}"]`, tr);
@@ -64,14 +64,14 @@ defView('asistencia', 'Llegadas tardías e inasistencias', (cont, app) => {
   };
   const aplicarFiltro = () => {
     const q = normalizar(est.filtro);
-    $$('#dgrid tbody tr', cont).forEach((tr) => {
+    $$('#dgrid tbody tr[data-id]', cont).forEach((tr) => {
       const tiene = $$('input', tr).some((i) => (i.type === 'checkbox' ? i.checked : i.value) && i.dataset.f !== 'just');
       tr.style.display = (!q || (tr.dataset.n || '').includes(q)) && (!est.soloLab || tr.dataset.lab === '1' || tiene) ? '' : 'none';
     });
   };
   const resumir = () => {
     let nt = 0, mt = 0, ns = 0, ni = 0;
-    $$('#dgrid tbody tr', cont).forEach((tr) => { const r = leerFila(tr); if (r.ina) ni++; else { if (r.min) { nt++; mt += r.min; } if (r.smin) ns++; } });
+    $$('#dgrid tbody tr[data-id]', cont).forEach((tr) => { const r = leerFila(tr); if (r.ina) ni++; else { if (r.min) { nt++; mt += r.min; } if (r.smin) ns++; } });
     const s = $('#dsum', cont); if (s) s.textContent = `${nt} llegada(s) tardía(s) · ${mt} min · ${ns} salida(s) temprana(s) · ${ni} inasistencia(s)${sucio ? ' · hay cambios sin guardar' : ''}`;
   };
 
@@ -79,7 +79,7 @@ defView('asistencia', 'Llegadas tardías e inasistencias', (cont, app) => {
   const guardarDia = async () => {
     const turno = est.turno, f = est.fecha;
     const hoy = hoyISO(), ops = [], errores = [];
-    for (const tr of $$('#dgrid tbody tr', cont)) {
+    for (const tr of $$('#dgrid tbody tr[data-id]', cont)) {
       const d = docDe(D, tr.dataset.id), r = leerFila(tr), pl = plazaDe(d, turno);
       const deseado = [];
       if (r.ina) deseado.push({ tipo: T_INASIST, hora: '', minutos: 0 });

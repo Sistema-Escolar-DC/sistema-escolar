@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.4.2",
+    "fecha": "2026-12-15",
+    "titulo": "Registrar permisos ya no se ve vacío: guía y datos de ejemplo",
+    "cambios": [
+      "Registrar permisos: cuando no hay docentes (o ninguno tiene plaza activa o está en el turno elegido) explica el motivo y ofrece ir a Docentes. Se corrigió el ícono gigante que ocupaba toda la pantalla.",
+      "Datos de ejemplo opcionales: 8 docentes inventados con permisos, llegadas tardías, materias, secciones, cargas, comités, vigilancia, agenda, entregas y reservas, para practicar todos los módulos. Se cargan desde Docentes o Registrar permisos y el Director puede quitarlos con «Quitar datos de ejemplo»; los datos reales no se tocan.",
+      "Llegadas tardías: se corrigió un error que impedía abrir la pantalla cuando aún no había docentes."
+    ]
+  },
+  {
     "version": "0.4.1",
     "fecha": "2026-12-15",
     "titulo": "«¿Olvidó su contraseña?» con código por correo",

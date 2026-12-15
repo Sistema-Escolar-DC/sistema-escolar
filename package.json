@@ -1,6 +1,6 @@
 {
   "name": "sistema-escolar",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Sistema digital de gestión administrativa y contable para una escuela",
   "type": "module",

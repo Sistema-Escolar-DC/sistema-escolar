@@ -9,6 +9,7 @@ import {
 import { cargarPersonal, docDe, etiquetaTurno, chipSaldo, franjaSaldos, docentesDelTurno } from './personal-datos.js';
 import { abrirFormulario } from './motor.js';
 import { Sesion } from './sesion.js';
+import { botonesVacio, activarEjemplo } from './ejemplo.js';
 
 const vacioNum = (v) => (v === '' || v === null || v === undefined ? 0 : Number(v));
 
@@ -72,6 +73,17 @@ defView('permisos', 'Registrar permisos', (cont, app) => {
     validar();
   };
 
+  // Por qué no hay a quién registrar permisos: sin docentes, sin plaza activa, o el turno elegido arriba los oculta.
+  const motivoVacio = () => {
+    const act = D.docentes.filter((d) => d.estado !== 'Inactivo');
+    const conPlaza = act.filter((d) => plazasDe(D.plazas, d._id, true).length);
+    const tg = Sesion.turno();
+    if (!D.docentes.length) return { corto: 'Aún no hay docentes.', titulo: 'Aún no hay docentes registrados', texto: 'Para registrar permisos primero agregue a los docentes (uno por uno o con la plantilla de Excel). También puede cargar datos de ejemplo para practicar.', acciones: true };
+    if (!act.length) return { corto: 'Todos los docentes están deshabilitados.', titulo: 'No hay docentes activos', texto: 'Todos los docentes están deshabilitados. Reactive a quien corresponda en Docentes.' };
+    if (!conPlaza.length) return { corto: 'Ningún docente tiene plaza activa.', titulo: 'Los docentes no tienen plaza activa', texto: 'Cada docente necesita al menos un turno (plaza). Edítelo en Docentes y marque Matutino o Vespertino.' };
+    if (tg) return { corto: `Nadie trabaja en el turno ${tg.toLowerCase()}.`, titulo: `No hay docentes en el turno ${tg.toLowerCase()}`, texto: 'Cambie el turno de la barra superior a «Ambos» para ver a todos.' };
+    return { corto: 'Sin docentes.', titulo: 'Sin docentes', texto: '' };
+  };
   const pintarLista = () => {
     const lista = $('#plist', cont); if (!lista) return;
     const qq = normalizar(q);
@@ -80,7 +92,7 @@ defView('permisos', 'Registrar permisos', (cont, app) => {
     lista.innerHTML = L.map((d) => {
       const n = D.permisos.filter((p) => p.docente === d._id).length;
       return `<div class="d ${d._id === docId ? 'on' : ''}" data-id="${d._id}"><div><div class="n">${esc(d.nombre)}</div><div class="s">NIP ${esc(d.nip)} · ${n} permiso(s) · ${plazasDe(D.plazas, d._id, true).map((p) => p.turno[0]).join('/')}</div></div>${chipSaldo(D, d._id)}</div>`;
-    }).join('') || '<div class="empty small">Sin docentes.</div>';
+    }).join('') || `<div class="empty small">${qq ? 'Nada coincide con la búsqueda.' : motivoVacio().corto}</div>`;
   };
 
   const pintarGuardados = () => {
@@ -95,7 +107,14 @@ defView('permisos', 'Registrar permisos', (cont, app) => {
 
   const pintarPrincipal = () => {
     const m = $('#pmain', cont), d = doc();
-    if (!d) { m.innerHTML = `<div class="card"><div class="empty">${icono('permiso')}<h3 style="margin:10px 0 4px">Seleccione un docente</h3><div>Elija un docente de la lista (o escriba su nombre y presione Enter). Agregue todos sus permisos y guarde; con “Guardar y siguiente” pasa al próximo docente.</div></div></div>`; return; }
+    if (!d) {
+      if ($$('#plist .d', cont).length) m.innerHTML = `<div class="card"><div class="empty">${icono('permiso')}<h3 style="margin:10px 0 4px">Seleccione un docente</h3><div>Elija un docente de la lista (o escriba su nombre y presione Enter). Agregue todos sus permisos y guarde; con “Guardar y siguiente” pasa al próximo docente.</div></div></div>`;
+      else {
+        const v = motivoVacio();
+        m.innerHTML = `<div class="card"><div class="empty">${icono('permiso')}<h3 style="margin:10px 0 4px">${esc(v.titulo)}</h3><div>${esc(v.texto)}</div>${v.acciones ? botonesVacio(app) : `<div class="row" style="justify-content:center;margin-top:12px"><a class="btn primary" href="#/docentes">${icono('docentes')} Ir a Docentes</a></div>`}</div></div>`;
+      }
+      return;
+    }
     const pl = plazasDoc();
     m.innerHTML = `<div class="card pcard"><div class="row between" style="align-items:flex-start"><div><div class="pname">${esc(d.nombre)}</div>
         <div class="small muted">NIP ${esc(d.nip)} · ${pl.map((p) => `${p.turno} (${p.forma_pago}, 1 día = ${formatoHM(jornadaDePlaza(p, D.cfg))} h)`).join(' · ')}</div>
@@ -147,6 +166,7 @@ defView('permisos', 'Registrar permisos', (cont, app) => {
     : '<div class="alert warn">Su rol solo permite consultar permisos. Use “Saldos de permisos” o el expediente de cada docente.</div>';
 
   if (puedeEsc) {
+    activarEjemplo(cont, app);
     cont.addEventListener('click', async (e) => {
       const t = e.target.closest('[data-id],[data-a],[data-edit],[data-del]'); if (!t || !D) return;
       if (t.closest('#plist') && t.dataset.id) return elegir(t.dataset.id);
@@ -196,7 +216,7 @@ defView('permisos', 'Registrar permisos', (cont, app) => {
     if (docId && !doc()) { docId = ''; filas = []; }
     if (!puedeEsc) return;
     pintarLista();
-    if (!$('#pmain', cont).firstChild) pintarPrincipal(); else if (doc()) { pintarGuardados(); validar(); const s = $('#psaldos', cont); if (!s) pintarPrincipal(); }
+    if (!doc()) pintarPrincipal(); else if (doc()) { pintarGuardados(); validar(); const s = $('#psaldos', cont); if (!s) pintarPrincipal(); }
   };
   cargar();
   const off = bus.on('datos', cargar);

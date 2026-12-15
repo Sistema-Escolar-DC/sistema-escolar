@@ -2500,7 +2500,7 @@ function fusionar(actual, cambio, ahora, usuarioId) {
 // ============================================================================
 
 var API_VERSION = 1;
-var SERVIDOR_VERSION = '0.4.1+2c89afda';
+var SERVIDOR_VERSION = '0.4.2+c0e283d8';
 var MAX_CAMBIOS = 200;             // cambios por sincronización
 var LIMITE_FILAS = 1500;           // filas por respuesta (el cliente pide más si hace falta)
 // Sesión, bloqueos, respaldos, zona horaria y año fiscal se configuran por escuela: ver ajustes_() en 45-config.gs.

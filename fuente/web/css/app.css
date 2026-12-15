@@ -110,6 +110,7 @@ table.t th.sort{cursor:pointer} table.t th.sort:hover{color:var(--brand)}
 .bar{height:7px;border-radius:99px;background:#edf0f5;overflow:hidden} .bar>i{display:block;height:100%;background:var(--ok);border-radius:99px}
 .bar.warn>i{background:var(--accent)} .bar.bad>i{background:var(--bad)}
 .empty{padding:28px;text-align:center;color:var(--muted)}
+.empty>svg{width:44px;height:44px;opacity:.45;display:block;margin:0 auto}
 .sectionHead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:0 0 14px;flex-wrap:wrap}
 .sectionHead p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .alert{padding:10px 12px;border-radius:8px;font-size:13px;border:1px solid}

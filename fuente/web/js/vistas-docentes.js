@@ -16,6 +16,7 @@ import { dialogoEnviarExpedientes, aBase64 } from './correo.js';
 import { construirInforme, nombreArchivo } from './informes.js';
 import { xlsxInforme } from './exportar.js';
 import { imprimirInforme } from './imprimir.js';
+import { botonesVacio, activarEjemplo, hayEjemplo, puedeQuitarEjemplo } from './ejemplo.js';
 
 defMenu('Personal', [
   { ruta: 'docentes', titulo: 'Docentes', icono: 'docentes', modulo: 'docentes' },
@@ -212,8 +213,9 @@ defView('docentes', 'Docentes', (cont, app) => {
         ${verSaldo ? `<td>${d.estado === 'Inactivo' ? '' : chipSaldo(D, d._id)}</td>` : ''}
         <td><span class="tag ${d.estado === 'Inactivo' ? 'off' : 'ok'}">${d.estado === 'Inactivo' ? 'Deshabilitado' : 'Activo'}</span></td>
         <td class="acts">${verExp ? `<button class="ib" data-exp title="Expediente" aria-label="Expediente">${icono('libro')}</button>` : ''}${puedeEsc ? `<button class="ib" data-edit title="Editar" aria-label="Editar">${icono('editar')}</button><button class="ib" data-estado title="${d.estado === 'Inactivo' ? 'Reactivar' : 'Deshabilitar'}" aria-label="Cambiar estado">${icono('reloj')}</button>` : ''}${puedeDel ? `<button class="ib del" data-del title="Eliminar" aria-label="Eliminar">${icono('borrar')}</button>` : ''}</td></tr>`;
-    }).join('') : `<tr><td colspan="${nCols}" class="empty">${D.docentes.length ? 'Nada coincide con la búsqueda.' : 'Aún no hay docentes. Use “Nuevo docente” o “Importar Excel”.'}</td></tr>`;
+    }).join('') : `<tr><td colspan="${nCols}" class="empty">${D.docentes.length ? 'Nada coincide con la búsqueda o los filtros.' : `Aún no hay docentes. Use “Nuevo docente” o “Importar Excel”, o cargue datos de ejemplo para practicar.${botonesVacio(app, { aqui: true })}`}</td></tr>`;
     $('#dn', cont).textContent = `${L.length} de ${D.docentes.length}`;
+    const q = $('[data-ej="quitar"]', cont); if (q) q.classList.toggle('hidden', !hayEjemplo(D.docentes));
   };
   const cargar = async () => { D = await cargarPersonal(app); if (vivo) pintar(); };
 
@@ -223,6 +225,7 @@ defView('docentes', 'Docentes', (cont, app) => {
     <div class="row" style="flex-wrap:wrap;justify-content:flex-end">
       ${puedeEsc ? `<button class="btn primary" data-nuevo>${icono('mas')} Nuevo docente</button><button class="btn" data-plantilla>Plantilla Excel</button><button class="btn" data-importar>Importar Excel</button>` : ''}
       ${puedeCorreo ? '<button class="btn" data-correo>Enviar expedientes</button>' : ''}
+      ${puedeQuitarEjemplo(app) ? '<button class="btn hidden" data-ej="quitar" type="button">Quitar datos de ejemplo</button>' : ''}
       <button class="btn" data-exportar>Exportar</button><button class="btn" data-imprimir>Imprimir nómina</button></div></div>
     <div class="toolbar"><div class="search"><input class="i" type="search" placeholder="Buscar por nombre, NIP o cargo…" aria-label="Buscar" data-q></div>
       <select class="i" data-estado-f aria-label="Estado"><option value="act">Activos</option><option value="ina">Deshabilitados</option><option value="all">Todos</option></select>
@@ -231,6 +234,7 @@ defView('docentes', 'Docentes', (cont, app) => {
     <div class="tw"><table class="t"><thead><tr><th>#</th><th class="sort" data-ord="nip">NIP</th><th class="sort" data-ord="nombre">Nombre</th>${verExp ? '<th>DUI</th>' : ''}<th>Turno</th><th title="Forma de pago (partida)">F.P.</th><th title="Horas que equivalen a un día de permiso">Jornada</th><th>Nombramiento y horario</th>${verSaldo ? '<th title="Saldo de permisos personales">Saldo</th>' : ''}<th>Estado</th><th></th></tr></thead><tbody id="dtb"></tbody></table></div>`;
   $('[data-q]', cont).value = est.q;
   $('[data-turno-f]', cont).value = est.turno || '';
+  activarEjemplo(cont, app);
   $('[data-q]', cont).addEventListener('input', debounce((e) => { est.q = e.target.value; pintar(); }, 150));
   $('[data-estado-f]', cont).onchange = (e) => { est.estado = e.target.value; pintar(); };
   $('[data-turno-f]', cont).onchange = (e) => { est.turno = e.target.value; pintar(); };
