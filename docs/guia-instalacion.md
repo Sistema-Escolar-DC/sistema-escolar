@@ -86,7 +86,8 @@ La aplicación web se actualiza sola al juntar cambios en `main`; si hay versió
 - **"No se pudo conectar"**: revise la dirección `/exec` (debe terminar en `/exec`, no en `/dev`) y que la implementación tenga acceso "Cualquier persona".
 - **"El servidor aún no está instalado"**: falta ejecutar `instalar` (A5).
 - **Olvidó la contraseña de un usuario**: el Director la cambia en *Usuarios y roles*.
-- **Olvidó la contraseña del Director**: en Apps Script → Configuración del proyecto → **Propiedades de la secuencia de comandos** agregue `RESET_USUARIO` (el usuario) y `RESET_CLAVE` (la contraseña nueva, mínimo 8 caracteres); luego ejecute la función `restablecerClave`. Las propiedades se borran solas.
+- **Olvidó la contraseña del Director**: en Apps Script → Configuración del proyecto → **Propiedades de la secuencia de comandos** agregue `RESET_USUARIO` (el usuario) y `RESET_CLAVE` (la contraseña nueva, mínimo 8 caracteres); luego ejecute la función `restablecerClave`. Opcional: `RESET_CORREO` guarda también el correo de recuperación de esa cuenta. Las propiedades se borran solas y se levanta el bloqueo por intentos fallidos.
+- **Olvidó su contraseña (cualquier usuario)**: en la pantalla de ingreso, «¿Olvidó su contraseña?» envía un código de 8 dígitos al correo guardado en su usuario (vence en 15 minutos, un solo uso, máximo 5 intentos; 1 pedido por minuto y 3 por hora por usuario; la escuela no gasta los últimos 20 correos diarios de Google). Para que funcione, el Director debe haber guardado el correo del usuario en Usuarios y roles. El Director también puede enviar el código o escribir una contraseña nueva desde esa pantalla; ambas cosas levantan el bloqueo. Todo queda en la bitácora.
 - **No edite a mano** las hojas de cálculo (en especial `usuarios` y `bitacora`): el sistema depende de su formato. Para consultar datos use la aplicación o descargue un respaldo.
 
 ## Permisos nuevos (versión 0.3.0): correo y Google Calendar

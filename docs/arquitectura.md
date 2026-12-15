@@ -50,7 +50,7 @@ Agregar una entrada a `MODULOS` en `fuente/compartido/esquema.js` (campos, permi
 
 ## Seguridad
 
-- Usuarios con rol; contraseña con sal propia + "pimienta" solo en propiedades del script; token firmado `id.vence.versión.firma` que se invalida al cambiar clave, rol o estado; 5 intentos fallidos bloquean 15 min.
+- Usuarios con rol; contraseña con sal propia + "pimienta" solo en propiedades del script; token firmado `id.vence.versión.firma` que se invalida al cambiar clave, rol o estado; 5 intentos fallidos bloquean 15 min. Recuperación por correo: código de 8 dígitos de un solo uso, vence en 15 min, solo se guarda su hash en la caché del script (`fuente/servidor/21-recuperar.gs`).
 - El token viaja en el cuerpo del POST, nunca en la URL. No hay JSONP ni código remoto cargado.
 - Cada cambio, inicio de sesión (incluidos fallidos) y permiso denegado queda en la bitácora (solo se agrega).
 - La web usa Content-Security-Policy estricta y escapa todo texto antes de insertarlo.

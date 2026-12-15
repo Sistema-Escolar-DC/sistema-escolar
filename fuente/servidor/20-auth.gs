@@ -66,11 +66,18 @@ function nuevoUsuario_(ctx, datos, clave) {
   var ahora = ts_(ctx);
   var f = {
     _id: uid(), _creado: ahoraLocal_(ahora), _upd_srv: ahora, _por: ctx.usuario ? ctx.usuario._id : '', _del: 0, _cv: {},
-    usuario: datos.usuario, nombre: datos.nombre, cargo: datos.cargo || '', rol: datos.rol, activo: datos.activo !== false,
+    usuario: datos.usuario, nombre: datos.nombre, cargo: datos.cargo || '', rol: datos.rol, activo: datos.activo !== false, correo: datos.correo || '',
     sal: sal, hash: hashClave_(clave, sal), version_sesion: 1,
   };
   agregarFila_(d, f);
   return f;
+}
+
+// Correo opcional: vacío es válido; si viene, debe tener forma de correo.
+function leerCorreo_(v) {
+  var c = String(v === undefined || v === null ? '' : v).trim().toLowerCase();
+  if (c && !correoValido_(c)) throw Err_('DATOS', 'El correo no es válido.');
+  return c;
 }
 
 function anotarFallo_(usuario) {
@@ -123,7 +130,8 @@ function accionSetup_(ctx, p) {
     var nom = String(p.nombre || '').trim();
     if (!nom) throw Err_('DATOS', 'Escriba el nombre completo.');
     validarClave_(p.clave, nombre);
-    var f = nuevoUsuario_(ctx, { usuario: nombre, nombre: nom, cargo: String(p.cargo || '').trim().slice(0, 80), rol: 'Director' }, p.clave);
+    var correoDir = leerCorreo_(p.correo);
+    var f = nuevoUsuario_(ctx, { usuario: nombre, nombre: nom, cargo: String(p.cargo || '').trim().slice(0, 80), rol: 'Director', correo: correoDir }, p.clave);
     volcar_(ctx);
     PropertiesService.getScriptProperties().deleteProperty('CODIGO_INSTALACION');
     delete props_()['CODIGO_INSTALACION'];
@@ -157,7 +165,7 @@ function accionUsuariosListar_(ctx) {
   var d = usuariosDe_(ctx);
   return {
     usuarios: d.filas.filter(function (f) { return !f._del; }).map(function (f) {
-      return { id: f._id, usuario: f.usuario, nombre: f.nombre, cargo: f.cargo, rol: f.rol, activo: f.activo };
+      return { id: f._id, usuario: f.usuario, nombre: f.nombre, cargo: f.cargo, correo: f.correo || '', rol: f.rol, activo: f.activo };
     }),
   };
 }
@@ -172,6 +180,7 @@ function accionUsuariosGuardar_(ctx, p) {
   var cargo = String(p.cargo || '').trim().slice(0, 80);
   var clave = p.clave ? String(p.clave) : '';
   if (clave) validarClave_(clave, nombre);
+  var correo = p.correo === undefined ? null : leerCorreo_(p.correo);   // null = no tocar
 
   var res = conBloqueo_(function () {
     var d = usuariosDe_(ctx);
@@ -179,7 +188,7 @@ function accionUsuariosGuardar_(ctx, p) {
     if (otro && otro._id !== p.id) throw Err_('DATOS', 'Ya existe un usuario con ese nombre de acceso.');
     if (!p.id) {
       if (!clave) throw Err_('DATOS', 'Escriba una contraseña inicial.');
-      var f = nuevoUsuario_(ctx, { usuario: nombre, nombre: nom, cargo: cargo, rol: p.rol, activo: activo }, clave);
+      var f = nuevoUsuario_(ctx, { usuario: nombre, nombre: nom, cargo: cargo, rol: p.rol, activo: activo, correo: correo || '' }, clave);
       volcar_(ctx);
       return { id: f._id, nuevo: true };
     }
@@ -190,14 +199,17 @@ function accionUsuariosGuardar_(ctx, p) {
     var f2 = Object.assign({}, actual);
     var cambioAcceso = actual.rol !== p.rol || actual.activo !== activo || !!clave;
     f2.usuario = nombre; f2.nombre = nom; f2.cargo = cargo; f2.rol = p.rol; f2.activo = activo;
+    var correoAntes = String(actual.correo || '');
+    if (correo !== null) f2.correo = correo;
     if (clave) { f2.sal = aleatorio_(24); f2.hash = hashClave_(clave, f2.sal); }
     if (cambioAcceso) f2.version_sesion = (Number(actual.version_sesion) || 1) + 1;   // cierra sus sesiones abiertas
     f2._upd_srv = ts_(ctx);
     reemplazarFila_(d, f2);
     volcar_(ctx);
-    return { id: f2._id, nuevo: false, antes: { rol: actual.rol, activo: actual.activo } };
+    if (clave) CacheService.getScriptCache().remove('fallos:' + nombre);   // una contraseña nueva del Director también levanta el bloqueo
+    return { id: f2._id, nuevo: false, antes: { rol: actual.rol, activo: actual.activo }, correoCambio: correo !== null && correo !== correoAntes };
   });
   bit_(ctx, res.nuevo ? 'usuario_crear' : 'usuario_editar', 'usuarios', res.id,
-    { usuario: nombre, rol: p.rol, activo: activo, claveNueva: !!clave, antes: res.antes || null });
+    { usuario: nombre, rol: p.rol, activo: activo, claveNueva: !!clave, correoCambio: !!res.correoCambio, antes: res.antes || null });
   return accionUsuariosListar_(ctx);
 }

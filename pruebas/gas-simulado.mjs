@@ -120,6 +120,7 @@ export function crearServidorSimulado() {
   const LockService = { getScriptLock: () => ({ waitLock() { sim.bloqueos++; }, releaseLock() {} }) };
   const Utilities = {
     getUuid: () => crypto.randomUUID(),
+    sleep: () => {},
     computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac('sha256', k).update(v).digest()),
     base64EncodeWebSafe: (b) => Buffer.from(b).toString('base64url'),
     base64Decode: (t) => Array.from(Buffer.from(String(t), 'base64')).map((x) => (x > 127 ? x - 256 : x)),
