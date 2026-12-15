@@ -1,0 +1,41 @@
+[
+  {
+    "version": "0.2.1",
+    "fecha": "2026-12-15",
+    "titulo": "Las actualizaciones llegan más rápido",
+    "cambios": [
+      "El sistema busca versiones nuevas al abrirse, al volver a la pestaña y cada 5 minutos.",
+      "Cuando hay una versión nueva aparece el aviso «Actualizar ahora»: un clic y ya está."
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "fecha": "2026-12-15",
+    "titulo": "Botón «Qué hay de nuevo» y actualizaciones automáticas",
+    "cambios": [
+      "Nuevo botón «Novedades» arriba a la derecha: muestra la lista de cambios del sistema, con versión y fecha.",
+      "Un número rojo en el botón avisa cuando hay novedades que todavía no ha leído.",
+      "Las mejoras del servidor ahora se publican solas al aprobarlas, sin copiar y pegar código en Apps Script."
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "fecha": "2026-12-15",
+    "titulo": "Módulo de personal docente",
+    "cambios": [
+      "Permisos con saldo anual, llegadas tardías, expedientes y datos de cada docente.",
+      "Carga académica, horario automático, aulas, suplencias y comisiones.",
+      "Calendario, control de entregas, avisos, estadísticas, calculadoras y reportes en PDF y Excel."
+    ]
+  },
+  {
+    "version": "0.0.1",
+    "fecha": "2026-12-12",
+    "titulo": "Cimientos del sistema",
+    "cambios": [
+      "Ingreso por usuario y rol (Director, Contador, Tesorero, Digitador, Consulta) y bitácora de cambios.",
+      "Trabajo sin conexión: los cambios se guardan en el equipo y se envían solos al volver internet.",
+      "Respaldos automáticos cada noche y catálogos de proveedores, rubros y períodos contables."
+    ]
+  }
+]

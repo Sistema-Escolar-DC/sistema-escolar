@@ -63,7 +63,9 @@ Cada persona debe usar **su propio usuario**. No comparta contraseñas: la bitá
 
 ## Parte D. Actualizar a una versión nueva
 
-Cuando haya una versión nueva del servidor (el archivo `dist/apps-script/Codigo.gs` cambió):
+**Automático (recomendado):** si ya activó el despliegue automático ([`guia-despliegue-automatico.md`](guia-despliegue-automatico.md)), no hace nada: al juntar el cambio en `main`, GitHub actualiza el servidor solo.
+
+**Manual** (si el automático no está activado o falló). Cuando haya una versión nueva del servidor (el archivo `dist/apps-script/Codigo.gs` cambió):
 
 1. Abra el proyecto en Apps Script, reemplace el contenido de `Código.gs` con el nuevo y guarde.
 2. **Implementar → Administrar implementaciones →** lápiz ✏️ **→ Versión: Nueva versión → Implementar**. La dirección `/exec` **no cambia**.

@@ -8,6 +8,7 @@ import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
 import { pintarMenu, marcarActiva, montarTurno, montarBuscador, montarCampana, montarReloj, vigilarInactividad } from './marco.js';
+import { pintarInsignia, abrirNovedades } from './novedades.js';
 import './vistas.js';
 import './vistas-inicio.js';
 import './vistas-docentes.js';
@@ -177,6 +178,7 @@ function armarMarco() {
     limpiarSesionUI(); Sesion.cerrar(); location.hash = '';
     pantallaAcceso('Sesión cerrada por inactividad. Los cambios sin enviar siguen guardados en este equipo.');
   });
+  pintarInsignia();
 }
 
 function pintarEstado(e) {
@@ -230,6 +232,7 @@ async function arrancar() {
   campana = montarCampana(app);
   montarBuscador(app, () => itemsMenu().filter(visible).map((i) => ({ ruta: i.ruta, titulo: i.titulo, seccion: i.seccion })));
   bus.on('turno', () => render());
+  $('#newBtn').onclick = abrirNovedades;
   $('#side').addEventListener('click', (e) => { if (e.target.closest('#nav button')) $('#side').classList.remove('open'); });
 
   if (Sesion.perfil() && !Sesion.vencida()) {          // sesión guardada: entra aunque no haya internet
@@ -238,9 +241,25 @@ async function arrancar() {
   } else pantallaAcceso(Sesion.perfil() ? 'Su sesión venció. Inicie sesión de nuevo.' : '');
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    const habia = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia) toast('Hay una versión nueva del sistema. Recargue la página para usarla.', '', 12000); });
+    let controlado = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (controlado) avisoActualizar(); else controlado = true; });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Buscar versión nueva al abrir, al volver a la pestaña, al volver internet y cada 5 minutos.
+      const buscar = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') buscar(); });
+      window.addEventListener('online', buscar);
+      setInterval(buscar, 5 * 60 * 1000);
+    }).catch(() => {});
   }
+}
+
+// Aviso fijo (no desaparece solo) cuando ya hay una versión nueva lista. Recargar es seguro: los cambios pendientes quedan guardados en el equipo.
+function avisoActualizar() {
+  if ($('#updBar')) return;
+  const b = document.createElement('div');
+  b.id = 'updBar'; b.setAttribute('role', 'alert');
+  b.innerHTML = '<span>Hay una versión nueva del sistema.</span><button class="btn sm primary" type="button">Actualizar ahora</button>';
+  $('button', b).onclick = () => location.reload();
+  document.body.appendChild(b);
 }
 arrancar();

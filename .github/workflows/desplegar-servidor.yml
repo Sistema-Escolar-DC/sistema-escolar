@@ -1,0 +1,74 @@
+name: Desplegar servidor en Apps Script
+
+# Al juntar cambios en main que modifican dist/apps-script/, sube el código a Google y
+# actualiza la implementación existente a una versión nueva. La URL /exec NO cambia.
+# Guía para activarlo (una sola vez): docs/guia-despliegue-automatico.md
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dist/apps-script/**'
+  workflow_dispatch:   # botón "Run workflow" en la pestaña Actions, para volver a desplegar a mano
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desplegar-servidor
+  cancel-in-progress: false   # nunca cortar un despliegue a la mitad
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      APPS_SCRIPT_ID: ${{ secrets.APPS_SCRIPT_ID }}
+      APPS_SCRIPT_DEPLOYMENT_ID: ${{ secrets.APPS_SCRIPT_DEPLOYMENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Revisar que los secretos estén creados
+        id: secretos
+        run: |
+          faltan=""
+          [ -z "$CLASPRC_JSON" ] && faltan="$faltan CLASPRC_JSON"
+          [ -z "$APPS_SCRIPT_ID" ] && faltan="$faltan APPS_SCRIPT_ID"
+          [ -z "$APPS_SCRIPT_DEPLOYMENT_ID" ] && faltan="$faltan APPS_SCRIPT_DEPLOYMENT_ID"
+          if [ -z "$faltan" ]; then echo "listo=true" >> "$GITHUB_OUTPUT"
+          elif [ "$faltan" = " CLASPRC_JSON APPS_SCRIPT_ID APPS_SCRIPT_DEPLOYMENT_ID" ]; then
+            echo "listo=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Despliegue automático sin activar::No hay secretos creados, así que el servidor NO se actualizó. Siga docs/guia-despliegue-automatico.md."
+          else
+            echo "::error title=Faltan secretos::Falta crear:$faltan (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      # Mismas pruebas que en cada Pull Request: no se despliega nada que no pase.
+      - name: Pruebas
+        if: steps.secretos.outputs.listo == 'true'
+        run: npm test
+        env:
+          APPS_SCRIPT_URL: ${{ vars.APPS_SCRIPT_URL }}
+
+      - name: Desplegar con clasp
+        if: steps.secretos.outputs.listo == 'true'
+        env:
+          DESCRIPCION: ${{ github.sha }}
+          clasp_config_auth: ${{ runner.temp }}/clasprc.json
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > "$clasp_config_auth"
+          printf '{"scriptId":"%s","rootDir":"dist/apps-script"}' "$APPS_SCRIPT_ID" > .clasp.json
+          # clasp fijado a una versión probada: una versión nueva no puede romper el despliegue sin aviso.
+          CLASP="npx --yes @google/clasp@3.4.1"
+          $CLASP show-authorized-user
+          $CLASP push --force
+          # Sin -V, redeploy crea una versión nueva y la asigna a la implementación existente (misma URL /exec).
+          $CLASP redeploy "$APPS_SCRIPT_DEPLOYMENT_ID" --description "main ${DESCRIPCION:0:7}"
+          $CLASP list-deployments
+          rm -f "$clasp_config_auth" .clasp.json

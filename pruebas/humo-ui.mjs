@@ -37,6 +37,15 @@ try {
   assert.match(await pag.textContent('#nav'), /Usuarios y roles/);
   await pag.screenshot({ path: '/tmp/humo-1-inicio.png' });
 
+  paso('novedades: insignia sin leer, lista y lectura');
+  await pag.waitForFunction(() => !document.querySelector('#newBtn .nbadge').classList.contains('hidden'));
+  await pag.click('#newBtn');
+  await pag.waitForSelector('.modal .nov.nueva');
+  assert.match(await pag.textContent('.modal'), /Qué hay de nuevo[\s\S]*Versión 0\.2\.0/);
+  await pag.screenshot({ path: '/tmp/humo-novedades.png' });
+  await pag.keyboard.press('Escape');
+  assert.ok(await pag.evaluate(() => document.querySelector('#newBtn .nbadge').classList.contains('hidden')), 'la insignia desaparece al leer');
+
   paso('crear proveedor');
   await pag.click('#nav [data-ruta="m/proveedores"]');
   await pag.click('[data-nuevo]');
