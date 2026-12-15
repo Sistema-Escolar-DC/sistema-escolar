@@ -1,0 +1,117 @@
+// Prueba de humo de la interfaz con Chromium real contra el servidor de práctica.
+// Uso: npm run build && node pruebas/humo-ui.mjs   (requiere Playwright instalado)
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR || '/opt/node-tools/')('playwright');
+
+const PUERTO = 8799;
+const srv = spawn('node', ['herramientas/dev-servidor.mjs'], { env: { ...process.env, PORT: String(PUERTO) } });
+const codigo = await new Promise((ok, mal) => {
+  srv.stdout.on('data', (d) => { const m = /instalación[^:]*: (\S+)/.exec(String(d)); if (m) ok(m[1]); });
+  srv.on('exit', () => mal(new Error('El servidor de práctica no arrancó')));
+  setTimeout(() => mal(new Error('tiempo agotado')), 8000);
+});
+const navegador = await chromium.launch();
+const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
+const pag = await ctx.newPage();
+const errores = [];
+pag.on('pageerror', (e) => errores.push('pageerror: ' + e.message));
+pag.on('console', (m) => { if (m.type() === 'error') errores.push('console: ' + m.text()); });
+const url = `http://localhost:${PUERTO}/`;
+const paso = (t) => console.log('·', t);
+
+try {
+  await pag.goto(url);
+  paso('primera vez: formulario de Director');
+  await pag.waitForSelector('#suForm');
+  await pag.fill('[name=codigo]', codigo);
+  await pag.fill('[name=nombre]', 'Diego Castañeda');
+  await pag.fill('[name=usuario]', 'diego');
+  await pag.fill('[name=cargo]', 'Director');
+  await pag.fill('[name=clave]', 'ClaveSegura#1'); await pag.fill('[name=clave2]', 'ClaveSegura#1');
+  await pag.click('#suForm button');
+  await pag.waitForSelector('#app:not(.hidden)');
+  assert.match(await pag.textContent('#view'), /Buenos|Buenas/);
+  assert.match(await pag.textContent('#nav'), /Proveedores/);
+  assert.match(await pag.textContent('#nav'), /Usuarios y roles/);
+  await pag.screenshot({ path: '/tmp/humo-1-inicio.png' });
+
+  paso('crear proveedor');
+  await pag.click('#nav [data-ruta="m/proveedores"]');
+  await pag.click('[data-nuevo]');
+  await pag.fill('#f_nombre', 'Librería Central');
+  await pag.fill('#f_telefono', '2222-3333');
+  await pag.click('[data-guardar]');
+  await pag.waitForSelector('tbody tr[data-id]');
+  await pag.waitForFunction(() => /Sincronizado/.test(document.querySelector('#sync').textContent));
+
+  paso('validación visible en el formulario');
+  await pag.click('[data-nuevo]');
+  await pag.click('[data-guardar]');
+  assert.match(await pag.textContent('[data-err="nombre"]'), /obligatorio/);
+  await pag.keyboard.press('Escape');
+
+  paso('monto: texto → centavos y formato');
+  await pag.click('#nav [data-ruta="m/rubros"]');
+  await pag.click('[data-nuevo]');
+  await pag.fill('#f_nombre', 'Matrícula'); await pag.selectOption('#f_tipo', 'Ingreso'); await pag.fill('#f_precio', '1,234.5');
+  await pag.click('[data-guardar]');
+  await pag.waitForSelector('tbody tr[data-id]');
+  assert.match(await pag.textContent('tbody'), /\$1,234\.50/);
+  await pag.click('[data-nuevo]'); await pag.fill('#f_nombre', 'X'); await pag.selectOption('#f_tipo', 'Ingreso'); await pag.fill('#f_precio', '12.345');
+  await pag.click('[data-guardar]');
+  assert.match(await pag.textContent('[data-err="precio"]'), /Monto inválido/);
+  await pag.keyboard.press('Escape');
+
+  paso('trabajo sin conexión y sincronización al volver');
+  await pag.click('#nav [data-ruta="m/proveedores"]');
+  await ctx.setOffline(true);
+  await pag.click('[data-nuevo]'); await pag.fill('#f_nombre', 'Papelería Offline');
+  await pag.click('[data-guardar]');
+  await pag.waitForFunction(() => /Papelería Offline/.test(document.querySelector('tbody').textContent));
+  assert.match(await pag.textContent('tbody'), /Pendiente/);
+  await pag.waitForFunction(() => /Sin conexión/.test(document.querySelector('#sync').textContent), null, { timeout: 8000 });
+  await pag.screenshot({ path: '/tmp/humo-2-offline.png' });
+  await ctx.setOffline(false);
+  await pag.evaluate(() => window.dispatchEvent(new Event('online')));
+  await pag.waitForFunction(() => /Sincronizado/.test(document.querySelector('#sync').textContent) && !/Pendiente/.test(document.querySelector('tbody').textContent), null, { timeout: 8000 });
+
+  paso('crear usuario Consulta y entrar con él');
+  await pag.click('#nav [data-ruta="usuarios"]');
+  await pag.click('[data-nuevo]');
+  await pag.fill('#u_usuario', 'lectora'); await pag.fill('#u_nombre', 'Ana Lectora'); await pag.selectOption('#u_rol', 'Consulta'); await pag.fill('#u_clave', 'OtraClave#22');
+  await pag.click('.modal [data-si]');
+  await pag.waitForFunction(() => /lectora/.test(document.querySelector('#view').textContent));
+  await pag.screenshot({ path: '/tmp/humo-3-usuarios.png' });
+  await pag.click('#nav [data-ruta="bitacora"]');
+  await pag.waitForFunction(() => /usuario_crear/.test(document.querySelector('#view').textContent));
+  await pag.click('#logoutBtn');
+  await pag.waitForSelector('#lgForm');
+  await pag.fill('[name=usuario]', 'lectora'); await pag.fill('[name=clave]', 'OtraClave#22');
+  await pag.click('#lgForm button');
+  await pag.waitForSelector('#app:not(.hidden)');
+  assert.ok(!/Usuarios y roles/.test(await pag.textContent('#nav')), 'Consulta no ve administración');
+  await pag.click('#nav [data-ruta="m/proveedores"]');
+  await pag.waitForSelector('tbody tr[data-id]');
+  assert.equal(await pag.locator('[data-nuevo]').count(), 0, 'Consulta no ve el botón Nuevo');
+  assert.match(await pag.textContent('tbody'), /Papelería Offline/, 've los datos del servidor');
+  await pag.screenshot({ path: '/tmp/humo-4-consulta.png' });
+  await pag.evaluate(() => { location.hash = '#/usuarios'; });
+  await pag.waitForFunction(() => /No tiene acceso/.test(document.querySelector('#view').textContent));
+
+  paso('vista móvil');
+  await pag.setViewportSize({ width: 390, height: 800 });
+  await pag.evaluate(() => { location.hash = '#/inicio'; });
+  await pag.click('#menuBtn');
+  await pag.screenshot({ path: '/tmp/humo-5-movil.png' });
+
+  assert.deepEqual(errores.filter((e) => !/Failed to load resource|net::ERR/.test(e)), [], 'sin errores en consola');
+  console.log('\nPRUEBA DE HUMO: OK');
+} catch (e) {
+  await pag.screenshot({ path: '/tmp/humo-error.png' }).catch(() => {});
+  console.error('\nFALLÓ:', e.message, '\nErrores de consola:', errores);
+  process.exitCode = 1;
+} finally {
+  await navegador.close(); srv.kill();
+}

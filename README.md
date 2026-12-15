@@ -1,2 +1,24 @@
-# sistema-escolar
-Proyecto virtual de Administración de Empresas: aplica gestión administrativa, control financiero y contable y administración de inventarios para modernizar la escuela. Un sistema digital automatiza el control de caja, ingresos y egresos, el inventario de bienes, los reportes contables y los formatos administrativos.
+# Sistema escolar
+
+Proyecto virtual de Administración de Empresas: sistema digital de gestión administrativa y contable para una escuela (caja, ingresos y egresos, inventario de bienes, reportes contables y formatos administrativos).
+
+**Estado: fase 1 (cimientos).** Funcionan: acceso por usuario y rol (Director, Contador, Tesorero, Digitador, Consulta), bitácora, trabajo sin conexión con cola y sincronización, esquema de datos con montos en centavos, respaldos y despliegue automático. Los módulos de negocio llegan por fases (ver `arquitectura-sistema-escolar.md` del proyecto). Hoy incluye tres catálogos de ejemplo del motor: proveedores, rubros y períodos contables.
+
+- Instalar y publicar (en español, sin programar): [`docs/guia-instalacion.md`](docs/guia-instalacion.md)
+- Cómo está construido: [`docs/arquitectura.md`](docs/arquitectura.md)
+
+## Para desarrollar
+
+Requiere Node 20 o superior. Sin dependencias.
+
+```
+npm test          # construye y ejecuta las pruebas (servidor simulado en memoria incluido)
+npm run build     # genera sitio/ (web) y dist/apps-script/ (servidor para pegar en Apps Script)
+npm run dev -- --demo   # web + Google simulado en http://localhost:8787 (usuario director / Demo12345)
+```
+
+Después de cambiar algo en `fuente/`, ejecute `npm run build` y suba también `dist/`; el CI verifica que esté al día.
+
+## Seguridad
+
+El repositorio es público: no contiene claves ni datos. Las claves viven en las propiedades del script de Google; las contraseñas nunca se guardan en claro. El build falla si detecta secretos.
