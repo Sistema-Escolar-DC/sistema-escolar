@@ -7,6 +7,7 @@ Proyecto virtual de Administración de Empresas: sistema digital de gestión adm
 **Módulo de personal docente** (permisos, llegadas tardías, expedientes, carga académica, horarios, aulas, suplencias, comisiones, calendario, entregas, avisos, estadísticas, calculadoras y reportes en PDF y Excel): guía de uso en [`docs/manual-personal.md`](docs/manual-personal.md).
 
 - Instalar y publicar (en español, sin programar): [`docs/guia-instalacion.md`](docs/guia-instalacion.md)
+- Adaptarlo a cualquier escuela (identidad, niveles, turnos, dinero, roles, módulos, documentos, respaldos): [`docs/configuracion-escuela.md`](docs/configuracion-escuela.md)
 - Despliegue automático del servidor a Apps Script (una sola vez): [`docs/guia-despliegue-automatico.md`](docs/guia-despliegue-automatico.md)
 - Cómo está construido: [`docs/arquitectura.md`](docs/arquitectura.md)
 

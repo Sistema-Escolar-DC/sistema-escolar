@@ -61,7 +61,7 @@ class Libro {
   deleteSheet(h) { this.hojas = this.hojas.filter((x) => x !== h); }
 }
 class Carpeta {
-  constructor(sim, nombre, padre) { this.sim = sim; this.nombre = nombre; this.padre = padre; this.id = 'carpeta' + (++sim.n); this.papelera = false; this.creada = Date.now(); sim.carpetas.set(this.id, this); }
+  constructor(sim, nombre, padre) { this.sim = sim; this.nombre = nombre; this.padre = padre; this.id = 'carpeta' + String(++sim.n).padStart(6, '0'); this.papelera = false; this.creada = Date.now(); sim.carpetas.set(this.id, this); }
   getId() { return this.id; }
   getName() { return this.nombre; }
   setTrashed(v) { this.papelera = v; }
@@ -81,7 +81,7 @@ const blobDe = (bytes, mime, nombre) => ({ getBytes: () => bytes, getName: () =>
 function iter(arr) { let i = 0; return { hasNext: () => i < arr.length, next: () => arr[i++] }; }
 
 export function crearServidorSimulado() {
-  const sim = { n: 0, libros: new Map(), carpetas: new Map(), archivos: new Map(), props: {}, cache: new Map(), triggers: [], bloqueos: 0, logs: [] };
+  const sim = { n: 0, libros: new Map(), carpetas: new Map(), archivos: new Map(), props: {}, cache: new Map(), triggers: [], bloqueos: 0, logs: [], correos: [] };
   const archivoDe = (libro, carpeta) => ({
     libro, carpeta,
     getName: () => libro.nombre,
@@ -129,7 +129,10 @@ export function crearServidorSimulado() {
   sim.correos = []; sim.cuota = 100;
   const MailApp = {
     getRemainingDailyQuota: () => sim.cuota,
-    sendEmail(o) { if (sim.cuota < 1) throw new Error('cuota'); sim.cuota--; sim.correos.push(o); },
+    sendEmail(a, asunto, cuerpo) {   // admite sendEmail(para, asunto, cuerpo) y sendEmail({ to, subject, body, attachments })
+      if (sim.cuota < 1) throw new Error('cuota');
+      sim.cuota--; sim.correos.push(typeof a === 'object' ? a : { para: a, asunto, cuerpo });
+    },
   };
   sim.calendarios = [];
   const esFecha = (x) => !!x && typeof x.getTime === 'function';   // el código corre en otro contexto: instanceof no sirve
@@ -151,7 +154,7 @@ export function crearServidorSimulado() {
     },
   };
   const ScriptApp = {
-    newTrigger: (fn) => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, create() { sim.triggers.push({ fn }); } }),
+    newTrigger: (fn) => ({ timeBased() { return this; }, everyDays() { return this; }, atHour(h) { this.hora = h; return this; }, create() { sim.triggers.push({ fn, hora: this.hora }); } }),
     getProjectTriggers: () => sim.triggers.map((t) => ({ getHandlerFunction: () => t.fn })),
     deleteTrigger: () => { sim.triggers = []; },
   };

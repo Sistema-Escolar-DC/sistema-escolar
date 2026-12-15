@@ -1,5 +1,5 @@
 // Arranque: pantallas de acceso, estructura general, enrutador y sincronización.
-import { MODULOS, rutaOculta } from './compartido/esquema.js';
+import { MODULOS } from './compartido/esquema.js';
 import { defMod, itemsMenu, vistaDe } from './registro.js';
 import { Almacen, AdaptadorIDB, AdaptadorMemoria, Datos } from './almacen.js';
 import { crearApi, ErrorApi, ErrorRed } from './api.js';
@@ -7,9 +7,12 @@ import { Sincronizador } from './sincronizacion.js';
 import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
-import { pintarMenu, marcarActiva, montarTurno, montarBuscador, montarCampana, montarReloj, vigilarInactividad } from './marco.js';
+import { pintarMenu, marcarActiva, montarTurno, montarBuscador, montarCampana, montarReloj } from './marco.js';
+import { Plantilla } from './plantilla.js';
 import { pintarInsignia, abrirNovedades } from './novedades.js';
 import './vistas.js';
+import './vistas-config.js';
+import { sugerirAsistente } from './asistente.js';
 import './vistas-inicio.js';
 import './vistas-docentes.js';
 import './vistas-permisos.js';
@@ -40,7 +43,7 @@ const app = {
   async actualizarPerfil(cambios) { const p = { ...Sesion.perfil(), ...cambios }; Sesion.guardar(p); armarMarco(); },
   async cambiarClave(actual, nueva) { const r = await api('cuenta.cambiarClave', { actual, nueva }); Sesion.guardar(r); },
 };
-let limpieza = null, campana = null, detenerInactividad = null;
+let limpieza = null, campana = null;
 
 // ---------------------------------------------------------------- acceso
 const ORDEN = ['Principal', 'Personal', 'Académico', 'Agenda', 'Análisis', 'Catálogos', 'Administración', 'Cuenta'];
@@ -126,7 +129,25 @@ async function entrar(perfil) {
   $('#login').classList.add('hidden');
   armarMarco();
   sync.iniciar();
-  if (!location.hash || location.hash === '#/') location.hash = '#/inicio'; else render();
+  if (!location.hash || location.hash === '#/') location.hash = '#/' + Plantilla.rutaInicial(perfil.usuario.rol, (r) => itemsMenu().filter(visible).some((i) => i.ruta === r)); else render();
+}
+
+// Vuelve a pedir el perfil (configuración y permisos vigentes); solo repinta si algo cambió.
+async function refrescarPerfil() {
+  try {
+    const viejo = Sesion.perfil();
+    const r = await api('sesion');
+    Sesion.guardar(r);
+    if (JSON.stringify([viejo.config, viejo.permisos, viejo.usuario.rol]) !== JSON.stringify([r.config, r.permisos, r.usuario.rol])) { armarMarco(); render(); }
+  } catch { /* sin conexión o sesión vencida: lo resuelve la sincronización */ }
+}
+
+async function cerrarPorInactividad() {
+  Plantilla.detener();
+  try { if (sync.estado.fase !== 'offline') await sync.ejecutar(); } catch { /* sin conexión */ }
+  sync.detener(); Sesion.cerrar();   // los cambios sin enviar se quedan en este equipo para la próxima vez
+  location.hash = '';
+  pantallaAcceso('Su sesión se cerró por inactividad. Los cambios pendientes de este equipo se conservan.');
 }
 
 async function salir() {
@@ -141,14 +162,13 @@ async function salir() {
 }
 
 function limpiarSesionUI() {
+  Plantilla.detener();
   if (limpieza) { limpieza(); limpieza = null; }
   sync.detener();
 }
 
 // ---------------------------------------------------------------- marco
 function visible(it) {
-  const p = Sesion.perfil();
-  if (p && rutaOculta(p.config, it.ruta)) return false;
   if (it.modulo) return Sesion.puede(it.modulo, 'leer');
   return !it.roles || it.roles.includes(Sesion.rol());
 }
@@ -157,8 +177,10 @@ const rutaActual = () => { const r = location.hash.replace(/^#\/?/, '') || 'inic
 function armarMarco() {
   const p = Sesion.perfil();
   $('#app').classList.remove('hidden');
+  Plantilla.aplicar(p.config);   // colores, tema, logo, formatos, roles propios y módulos apagados de esta escuela
+  Plantilla.vigilar(Plantilla.tipada().seg_inactividad_min, cerrarPorInactividad);
   $('#sideName').textContent = p.config.escuela_nombre;
-  const items = itemsMenu().filter(visible);
+  const items = Plantilla.ordenar(itemsMenu().filter(visible));
   const secciones = ORDEN.map((sec) => ({ nombre: sec === 'Principal' ? '' : sec, items: items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50)) })).filter((x) => x.items.length);
   pintarMenu(secciones, rutaActual());
   $$('#nav button[data-ruta]').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });
@@ -172,12 +194,7 @@ function armarMarco() {
   $('#sideFoot').textContent = 'Versión ' + document.querySelector('meta[name=app-version]').content;
   pintarEstado(sync.estado);
   if (campana) campana.refrescar();
-  if (detenerInactividad) detenerInactividad();
-  detenerInactividad = vigilarInactividad(Number(p.config.sesion_inactividad_min), () => {
-    // Se cierra la sesión pero no se borran los datos del equipo: si no se habían enviado, siguen en la cola.
-    limpiarSesionUI(); Sesion.cerrar(); location.hash = '';
-    pantallaAcceso('Sesión cerrada por inactividad. Los cambios sin enviar siguen guardados en este equipo.');
-  });
+  sugerirAsistente(app);   // primera vez: ofrece el asistente de configuración al Director
   pintarInsignia();
 }
 
@@ -206,10 +223,10 @@ async function render() {
   let titulo = 'Inicio', fn = null;
   if (r.startsWith('m/')) {
     const mod = MODULOS[r.slice(2)];
-    if (mod && !mod.soloServidor && Sesion.puede(mod.clave, 'leer') && !rutaOculta(Sesion.perfil().config, r)) { titulo = mod.titulo; fn = () => renderLista(app, mod, cont); }
+    if (mod && !mod.soloServidor && Sesion.puede(mod.clave, 'leer')) { titulo = mod.titulo; fn = () => renderLista(app, mod, cont); }
   } else {
     const v = vistaDe(ruta);
-    if (v && (!v.roles || v.roles.includes(Sesion.rol())) && (!v.modulo || Sesion.puede(v.modulo, 'leer')) && !rutaOculta(Sesion.perfil().config, ruta)) { titulo = v.titulo; fn = () => v.render(cont, app, partes); }
+    if (v && (!v.roles || v.roles.includes(Sesion.rol())) && (!v.modulo || Sesion.puede(v.modulo, 'leer'))) { titulo = v.titulo; fn = () => v.render(cont, app, partes); }
   }
   $('#vTitle').textContent = titulo;
   marcarActiva(r.startsWith('m/') ? r : ruta);
@@ -220,6 +237,7 @@ async function render() {
 
 // ---------------------------------------------------------------- arranque
 async function arrancar() {
+  Plantilla.marcaGuardada();   // antes de iniciar sesión: nombre y colores de la última vez en este equipo
   if (!Sesion.url()) {
     try { const c = await (await fetch('config.json', { cache: 'no-store' })).json(); if (c.urlServidor) Sesion.setUrl(c.urlServidor); } catch { /* sin config.json */ }
   }
@@ -237,7 +255,7 @@ async function arrancar() {
 
   if (Sesion.perfil() && !Sesion.vencida()) {          // sesión guardada: entra aunque no haya internet
     $('#login').classList.add('hidden');
-    armarMarco(); sync.iniciar(); render();
+    armarMarco(); sync.iniciar(); render(); refrescarPerfil();
   } else pantallaAcceso(Sesion.perfil() ? 'Su sesión venció. Inicie sesión de nuevo.' : '');
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

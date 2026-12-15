@@ -23,6 +23,15 @@ dist/apps-script/    Servidor listo para pegar (generado; CI verifica que esté 
 
 Agregar una entrada a `MODULOS` en `fuente/compartido/esquema.js` (campos, permisos, `ambito`, `ui`). Con eso el servidor crea la hoja, valida y autoriza, y la web genera menú, lista (búsqueda, filtro, orden, CSV) y formulario. La lógica propia de un módulo (recibos, arqueo, asientos) se agrega con `defView` y, en el servidor, con validaciones en `procesarCambio_`.
 
+## Configuración por escuela (plantilla)
+
+`fuente/compartido/config-escuela.js` declara todas las opciones (grupos → secciones → opciones con tipo, límites y valor por defecto). Esa única definición alimenta la validación (la misma función corre en el servidor y en la web), los valores de fábrica, la pantalla de Configuración y el asistente inicial. Cada opción es una fila clave/valor de la hoja `CONFIG`; listas y tablas se guardan como JSON.
+
+- Solo el Director guarda (`config.guardar`); la revisión `config_rev` evita pisar cambios de otra sesión; cada cambio entra a la bitácora con el valor anterior y el nuevo (`config_guardar`, `config_asistente`, `config_importar`).
+- Lo que el servidor necesita en cada solicitud (seguridad, respaldos, zona horaria, año fiscal, roles propios, módulos apagados) se copia a las propiedades del script `CFG_AJUSTES` y `CFG_PLANTILLA` al guardar, para no leer la hoja cada vez (`45-config.gs`). `puede()` consulta `PLANTILLA` (roles propios y módulos apagados) sin cambiar el comportamiento de fábrica.
+- En la web, `plantilla.js` aplica colores, tema, logo, formatos, orden del menú, pantalla inicial y cierre por inactividad; `config-ui.js` dibuja los controles de cada tipo de opción.
+- Para agregar una opción: una línea en `CONFIG_GRUPOS`. Aparece sola en la pantalla y se valida sola; si el servidor debe obedecerla, léala de `ajustes_()`.
+
 ## Datos
 
 - Toda fila: `_id` (uid), `_creado`, `_upd_srv` (reloj del servidor, estrictamente creciente), `_por`, `_del` (borrado lógico), `_cv` (marca del servidor por campo).
@@ -66,6 +75,6 @@ Agregar una entrada a `MODULOS` en `fuente/compartido/esquema.js` (campos, permi
 - **Excel propio:** `xlsx.js` lee y escribe .xlsx (zip con `DecompressionStream`, sin librerías) con listas desplegables, textos que conservan ceros, fechas y horas. `docentes-importar.js` (puro, con pruebas) convierte la plantilla en registros y los cruza con lo existente (nuevo, actualizar, igual); importar nunca elimina ni quita turnos.
 - **Correo:** `60-correo.gs` envía el PDF de cada docente con `MailApp`, siempre al correo guardado del docente (nunca el que mande el cliente), solo Director y Contador, validando que sea PDF y respetando la cuota diaria de Google.
 - **Archivos del expediente:** `61-archivos.gs` guarda PDF/JPG/PNG (máx. 8 MB, se comprueba el contenido real) en `SISTEMA ESCOLAR/Expedientes`, sin enlaces públicos. `archivos.obtener` exige rol y que un registro del expediente use el archivo. Solo esta acción admite solicitudes de más de 1.5 MB.
-- **Google Calendar:** `62-calendario.gs` publica eventos y fechas límite de entregas. La tabla del servidor `calendar_enlaces` (no se sincroniza) recuerda qué evento de Google corresponde a cada registro, así que publicar se puede repetir: crea, actualiza y quita según haga falta. Se activa en Configuración → Google Calendar.
+- **Google Calendar:** `62-calendario.gs` publica eventos y fechas límite de entregas. La tabla del servidor `calendar_enlaces` (no se sincroniza) recuerda qué evento de Google corresponde a cada registro, así que publicar se puede repetir: crea, actualiza y quita según haga falta. Se activa en Configuración → Datos y respaldos → Google Calendar.
 - **Permisos de Google:** el manifiesto ahora pide también `script.send_mail` y `calendar`. Tras desplegar, el dueño del proyecto debe autorizarlos una vez (ver la guía de instalación).
 - **Fuera de alcance por ahora:** importar los Excel antiguos de permisos y llegadas tardías, envío programado automático del consolidado, importar el formato de prematrícula del MINED y leer .xls/.xlsb antiguos.

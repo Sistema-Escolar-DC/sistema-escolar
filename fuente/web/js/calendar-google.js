@@ -15,7 +15,7 @@ export async function dialogoGoogleCalendar(app) {
   const pintar = async () => {
     let e;
     try { e = await app.api('calendar.estado', { anio }); } catch (err) { cuerpo.innerHTML = `<div class="alert bad">${esc(err.message)}</div>`; return; }
-    if (!e.activo) { cuerpo.innerHTML = `<div class="alert warn">La publicación en Google Calendar está desactivada.${esDirector ? ' Actívela en <b>Configuración → Google Calendar</b>.' : ' Pida al Director que la active en Configuración.'}</div>`; return; }
+    if (!e.activo) { cuerpo.innerHTML = `<div class="alert warn">La publicación en Google Calendar está desactivada.${esDirector ? ' Actívela en <b>Configuración → Datos y respaldos → Google Calendar</b>.' : ' Pida al Director que la active en Configuración.'}</div>`; return; }
     cuerpo.innerHTML = `<div class="stack"><p style="margin:0">Se publican los <b>eventos</b> y las <b>fechas límite de entregas</b> de ${anio} en el calendario «${esc(e.nombre)}» de la cuenta de Google que instaló el sistema. Puede volver a publicar cuando quiera: crea lo nuevo, actualiza lo que cambió y quita lo eliminado.</p>
       <div class="row"><span class="tag ok">${e.publicados} publicado(s)</span><span class="tag ${e.pendientes ? 'warn' : ''}">${e.pendientes} pendiente(s)</span></div>
       <label class="small row"><input type="checkbox" data-inv> Invitar por correo a los docentes que correspondan a los eventos <b>nuevos</b> (según su turno y correo guardado)</label>

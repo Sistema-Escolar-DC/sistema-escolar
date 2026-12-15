@@ -1,8 +1,8 @@
 [
   {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "fecha": "2026-12-15",
-    "titulo": "Menús desplegables, buscador, Excel y más",
+    "titulo": "Menús desplegables, buscador, Excel, correo, Drive y Calendar",
     "cambios": [
       "El menú lateral tiene secciones desplegables y recuerda cuáles dejó abiertas.",
       "Selector de turno (Ambos, Matutino, Vespertino) arriba: filtra Docentes, saldos, permisos, llegadas tardías, carga y reportes.",
@@ -11,8 +11,18 @@
       "Docentes: columnas de DUI, partida (F.P.) y jornada, orden por NIP o nombre, y botones para Plantilla Excel, Importar Excel, Exportar e Imprimir nómina.",
       "Enviar expedientes por correo: cada docente recibe su propio PDF (sin DUI ni dirección). También se pueden descargar todos en un ZIP.",
       "Los documentos del expediente se pueden subir a Drive (PDF, JPG o PNG) y se descargan desde el sistema; no hay enlaces públicos.",
-      "Calendario: botón «Google Calendar» para publicar eventos y fechas límite de entregas, con invitados opcionales.",
-      "Nuevo en Configuración: cierre de sesión por inactividad y opción de ocultar módulos que la escuela no usa."
+      "Calendario: botón «Google Calendar» para publicar eventos y fechas límite de entregas, con invitados opcionales (se activa en Configuración → Datos y respaldos)."
+    ]
+  },
+  {
+    "version": "0.3.0",
+    "fecha": "2026-12-15",
+    "titulo": "Configuración para cualquier escuela",
+    "cambios": [
+      "Nueva pantalla «Configuración» (solo Director) con 9 grupos: identidad, estructura académica, personal, dinero, inventario, seguridad, módulos, documentos y respaldos.",
+      "Asistente de 10 pasos que se abre en el primer ingreso para dejar la escuela lista sin programar.",
+      "Se pueden cambiar nombre, colores, logo, tema claro u oscuro, formatos de moneda y fecha, roles propios, módulos activos y orden del menú.",
+      "Cada cambio queda en el historial, y la configuración se puede exportar e importar."
     ]
   },
   {

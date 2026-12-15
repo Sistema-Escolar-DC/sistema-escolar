@@ -1,3 +1,5 @@
+import { PLANTILLA } from './compartido/comun.js';
+
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -95,7 +97,9 @@ export function pedirTexto(titulo, mensaje, { requerido = true, si = 'Aceptar', 
 }
 
 export function formatoFecha(iso) {
-  return /^\d{4}-\d\d-\d\d$/.test(iso || '') ? iso.slice(8) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : esc(iso || '');
+  if (!/^\d{4}-\d\d-\d\d$/.test(iso || '')) return esc(iso || '');
+  const a = iso.slice(0, 4), m = iso.slice(5, 7), d = iso.slice(8);
+  return PLANTILLA.fecha === 'AAAA-MM-DD' ? iso : PLANTILLA.fecha === 'MM/DD/AAAA' ? `${m}/${d}/${a}` : `${d}/${m}/${a}`;
 }
 
 const I = {

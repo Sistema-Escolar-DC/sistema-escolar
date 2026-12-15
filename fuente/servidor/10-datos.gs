@@ -157,15 +157,3 @@ function filaPublica_(f) {
   for (var k in f) if (k !== '_cv' && k !== '_fila') o[k] = f[k];
   return o;
 }
-
-// ---------- configuración de la escuela (clave/valor) ----------
-function leerConfig_(ctx) {
-  var h = ssGlobal_(ctx).getSheetByName('CONFIG');
-  var out = {};
-  for (var i = 0; i < CONFIG_CLAVES.length; i++) out[CONFIG_CLAVES[i].k] = CONFIG_CLAVES[i].def;
-  if (h && h.getLastRow() > 0) {
-    var v = h.getRange(1, 1, h.getLastRow(), 2).getValues();
-    for (var r = 0; r < v.length; r++) if (v[r][0] in out) out[v[r][0]] = String(v[r][1]);
-  }
-  return out;
-}

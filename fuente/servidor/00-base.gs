@@ -5,13 +5,9 @@
 
 var API_VERSION = 1;
 var SERVIDOR_VERSION = '__VERSION__';
-var DIAS_TOKEN = 14;               // duración de la sesión
 var MAX_CAMBIOS = 200;             // cambios por sincronización
 var LIMITE_FILAS = 1500;           // filas por respuesta (el cliente pide más si hace falta)
-var COPIAS_RESPALDO = 30;          // respaldos que se conservan en Drive
-var INTENTOS_MAX = 5;              // intentos fallidos antes de bloquear
-var BLOQUEO_SEG = 900;             // 15 minutos
-var ZONA_MS = -6 * 3600000;        // El Salvador: UTC-6, sin horario de verano
+// Sesión, bloqueos, respaldos, zona horaria y año fiscal se configuran por escuela: ver ajustes_() en 45-config.gs.
 
 var PROPS_ = null;
 
@@ -42,10 +38,13 @@ function nuevoCtx_() {
 }
 
 function ahoraLocal_(ms) {
-  return new Date((ms || Date.now()) + ZONA_MS).toISOString().replace('T', ' ').slice(0, 19);
+  return new Date((ms || Date.now()) + ajustes_().zonaMs).toISOString().replace('T', ' ').slice(0, 19);
 }
+// Año fiscal en curso: el año en que empezó (si el año fiscal inicia en julio, enero de 2027 sigue siendo el año fiscal 2026).
 function anioActual_() {
-  return new Date(Date.now() + ZONA_MS).getUTCFullYear();
+  var d = new Date(Date.now() + ajustes_().zonaMs);
+  var anio = d.getUTCFullYear();
+  return d.getUTCMonth() + 1 < ajustes_().fiscalMes ? anio - 1 : anio;
 }
 
 // ---------- criptografía ----------
@@ -74,7 +73,7 @@ function hashClave_(clave, sal) {
 
 // Token: id.vence.versión.firma (solo ASCII). Se invalida al cambiar clave, rol o estado del usuario.
 function emitirToken_(u) {
-  var p = u._id + '.' + (Date.now() + DIAS_TOKEN * 86400000) + '.' + (Number(u.version_sesion) || 1);
+  var p = u._id + '.' + (Date.now() + ajustes_().sesionDias * 86400000) + '.' + (Number(u.version_sesion) || 1);
   return p + '.' + hmac_(p, secreto_('CLAVE_TOKEN'));
 }
 function leerToken_(t) {

@@ -6,8 +6,8 @@
 var MAX_OPS_CALENDARIO = 120;
 
 function calConfig_(ctx) {
-  var c = leerConfig_(ctx);
-  return { activo: c.calendar_activo === 'Sí', nombre: String(c.calendar_nombre || 'Calendario escolar').slice(0, 100) || 'Calendario escolar', recordatorio: Math.max(0, Math.min(10080, Number(c.calendar_recordatorio_min) || 0)) };
+  var t = configDeTextos(leerConfig_(ctx));
+  return { activo: t.cal_activo === true, nombre: String(t.cal_nombre || 'Calendario escolar').slice(0, 100) || 'Calendario escolar', recordatorio: Math.max(0, Math.min(10080, Number(t.cal_recordatorio_min) || 0)) };
 }
 
 function calObtener_(nombre, crear) {
@@ -102,7 +102,7 @@ function accionCalendarEstado_(ctx, p) {
 
 function accionCalendarPublicar_(ctx, p) {
   var c = calConfig_(ctx), anio = Number(p.anio);
-  if (!c.activo) throw Err_('DATOS', 'Google Calendar está desactivado. Actívelo en Configuración → Google Calendar.');
+  if (!c.activo) throw Err_('DATOS', 'Google Calendar está desactivado. Actívelo en Configuración → Datos y respaldos → Google Calendar.');
   if (!anio || !prop_('ID_ANIO_' + anio)) throw Err_('DATOS', 'El año no existe.');
   var invitar = p.invitar === true;
   var res = { creados: 0, actualizados: 0, quitados: 0, errores: 0, pendientes: 0 };

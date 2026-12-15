@@ -54,7 +54,8 @@ function perfilSesion_(ctx, u) {
 }
 
 function validarClave_(clave, usuario) {
-  if (typeof clave !== 'string' || clave.length < 8) throw Err_('DATOS', 'La contraseña debe tener al menos 8 caracteres.');
+  var minimo = Math.max(8, ajustes_().claveMin);
+  if (typeof clave !== 'string' || clave.length < minimo) throw Err_('DATOS', 'La contraseña debe tener al menos ' + minimo + ' caracteres.');
   if (clave.length > 100) throw Err_('DATOS', 'La contraseña es demasiado larga.');
   if (clave.toLowerCase() === String(usuario).toLowerCase()) throw Err_('DATOS', 'La contraseña no puede ser igual al usuario.');
 }
@@ -75,10 +76,10 @@ function nuevoUsuario_(ctx, datos, clave) {
 function anotarFallo_(usuario) {
   var cache = CacheService.getScriptCache();
   var k = 'fallos:' + usuario;
-  cache.put(k, String((Number(cache.get(k)) || 0) + 1), BLOQUEO_SEG);
+  cache.put(k, String((Number(cache.get(k)) || 0) + 1), Math.min(ajustes_().bloqueoSeg, 21600));
 }
 function bloqueado_(usuario) {
-  return (Number(CacheService.getScriptCache().get('fallos:' + usuario)) || 0) >= INTENTOS_MAX;
+  return (Number(CacheService.getScriptCache().get('fallos:' + usuario)) || 0) >= ajustes_().intentos;
 }
 
 // ---------- acciones ----------
@@ -88,7 +89,7 @@ function accionLogin_(ctx, p) {
   if (!nombre || !clave) throw Err_('DATOS', 'Escriba usuario y contraseña.');
   if (bloqueado_(nombre)) {
     bit_(ctx, 'login_bloqueado', '', '', { usuario: nombre }, { usuario: nombre });
-    throw Err_('BLOQUEO', 'Demasiados intentos fallidos. Espere 15 minutos o pida ayuda al Director.');
+    throw Err_('BLOQUEO', 'Demasiados intentos fallidos. Espere ' + Math.round(ajustes_().bloqueoSeg / 60) + ' minutos o pida ayuda al Director.');
   }
   var u = buscarUsuario_(ctx, nombre);
   var ok = u && u.activo && iguales_(hashClave_(clave, u.sal), u.hash);
@@ -106,7 +107,7 @@ function accionLogin_(ctx, p) {
 
 function accionSetup_(ctx, p) {
   var codigo = secreto_('CODIGO_INSTALACION');
-  if (bloqueado_('__setup')) throw Err_('BLOQUEO', 'Demasiados intentos. Espere 15 minutos.');
+  if (bloqueado_('__setup')) throw Err_('BLOQUEO', 'Demasiados intentos. Espere ' + Math.round(ajustes_().bloqueoSeg / 60) + ' minutos.');
   if (!iguales_(String(p.codigo || '').trim().toUpperCase(), codigo)) {
     anotarFallo_('__setup');
     bit_(ctx, 'setup_fallido', '', '', null, { usuario: 'instalación' });
@@ -166,7 +167,7 @@ function accionUsuariosGuardar_(ctx, p) {
   if (!/^[a-z0-9._-]{3,30}$/.test(nombre)) throw Err_('DATOS', 'El usuario debe tener de 3 a 30 letras minúsculas, números, punto o guion.');
   var nom = String(p.nombre || '').trim();
   if (!nom) throw Err_('DATOS', 'Escriba el nombre completo.');
-  if (ROLES.indexOf(p.rol) < 0) throw Err_('DATOS', 'Rol no válido.');
+  if (ROLES.indexOf(p.rol) < 0 && !PLANTILLA.roles[p.rol]) throw Err_('DATOS', 'Rol no válido.');
   var activo = p.activo !== false;
   var cargo = String(p.cargo || '').trim().slice(0, 80);
   var clave = p.clave ? String(p.clave) : '';

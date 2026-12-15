@@ -5,7 +5,6 @@ import zlib from 'node:zlib';
 import { crearServidorSimulado } from './gas-simulado.mjs';
 import { uid, normalizarHorario } from '../fuente/compartido/comun.js';
 import { buscarGlobal } from '../fuente/compartido/busqueda.js';
-import { rutaOculta } from '../fuente/compartido/esquema.js';
 import { configPersonal } from '../fuente/compartido/reglas-personal.js';
 import { crearXlsx, leerXlsx, leerCsv } from '../sitio/js/xlsx.js';
 import { libroPlantilla, filasPlantilla, leerPlantilla, cruzar, COLUMNAS, nipDe, duiDe } from '../sitio/js/docentes-importar.js';
@@ -78,7 +77,7 @@ test('importar: nuevos, actualizaciones, iguales, repetidos y DUI según permiso
 });
 
 // ---------------------------------------------------------------- pantallas y reportes
-test('buscador global y módulos ocultos', () => {
+test('buscador global', () => {
   const D = { docentes: [{ _id: 'a', nip: '0001', nombre: 'Ana Prueba', estado: 'Activo' }, { _id: 'b', nip: '0002', nombre: 'Beto Prueba', estado: 'Inactivo' }],
     plazas: [{ _id: 'p', docente: 'a', turno: 'Matutino', estado: 'Activa' }, { _id: 'q', docente: 'b', turno: 'Vespertino', estado: 'Activa' }],
     dui: new Map([['a', '12345678-9']]), pantallas: [{ ruta: 'docentes', titulo: 'Docentes', seccion: 'Personal' }, { ruta: 'permisos', titulo: 'Registrar permisos', seccion: 'Personal' }] };
@@ -88,7 +87,6 @@ test('buscador global y módulos ocultos', () => {
   assert.equal(buscarGlobal('123456789', D)[0].titulo, 'Ana Prueba', 'por DUI');
   assert.equal(buscarGlobal('prueba', { ...D, turno: 'Vespertino' }).filter((x) => x.tipo === 'docente').length, 1);
   assert.equal(buscarGlobal('permis', D).at(-1).ruta, 'permisos');
-  assert.equal(rutaOculta({ mod_aulas: 'Oculto' }, 'aulas'), true); assert.equal(rutaOculta({ mod_aulas: 'Activo' }, 'aulas'), false); assert.equal(rutaOculta({}, 'docentes'), false);
 });
 
 test('nómina y expediente del docente: exportan y no incluyen datos privados', () => {
@@ -174,7 +172,7 @@ test('google calendar: publicar es repetible, actualiza, quita y respeta el inte
   const { s, dir, mk, usuario } = preparar();
   const y = dir.anio;
   assert.equal(s.llamar({ accion: 'calendar.publicar', token: dir.token, anio: y }).ok, false, 'desactivado por defecto');
-  assert.equal(s.llamar({ accion: 'config.guardar', token: dir.token, config: { calendar_activo: 'Sí', calendar_nombre: 'Agenda de prueba', calendar_recordatorio_min: '15' } }).ok, true);
+  assert.equal(s.llamar({ accion: 'config.guardar', token: dir.token, config: { cal_activo: true, cal_nombre: 'Agenda de prueba', cal_recordatorio_min: 15 } }).ok, true);
   const ev = mk('eventos', { titulo: 'Reunión de padres', tipo: 'Reunión', fecha: `${y}-03-10`, inicio: '08:00', fin: '09:30', turno: 'Todos', lugar: 'Patio' });
   mk('eventos', { titulo: 'Semana cívica', tipo: 'Acto cívico', fecha: `${y}-09-10`, hasta: `${y}-09-14`, turno: 'Matutino' });
   mk('entregas', { nombre: 'Planificación', fecha_limite: `${y}-04-05`, destino: 'Todos' });

@@ -219,20 +219,3 @@ function accionAniosCrear_(ctx, p) {
   bit_(ctx, 'anio_crear', '', String(anio), { anio: anio });
   return { anios: listarAnios_() };
 }
-
-function accionConfigGuardar_(ctx, p) {
-  var datos = p.config && typeof p.config === 'object' ? p.config : {};
-  var h = ssGlobal_(ctx).getSheetByName('CONFIG');
-  var actual = leerConfig_(ctx);
-  var filas = [];
-  CONFIG_CLAVES.forEach(function (c) {
-    var v = c.k in datos ? String(datos[c.k]).trim().slice(0, 200) : actual[c.k];
-    if (v !== '' && c.t === 'hora' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw Err_('DATOS', c.et + ': use el formato HH:MM (ej. 07:30).');
-    if (v !== '' && c.t === 'numero' && !(Number(v.replace(',', '.')) >= 0 && Number(v.replace(',', '.')) <= 1000)) throw Err_('DATOS', c.et + ': escriba un número (0 o más).');
-    if (v !== '' && c.t === 'lista' && c.op.indexOf(v) < 0) throw Err_('DATOS', c.et + ': opción no válida.');
-    filas.push([c.k, v]);
-  });
-  conBloqueo_(function () { h.getRange(1, 1, filas.length, 2).setValues(filas); });
-  bit_(ctx, 'config_guardar', '', '', datos);
-  return { config: leerConfig_(ctx) };
-}

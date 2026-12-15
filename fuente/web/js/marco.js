@@ -154,15 +154,3 @@ export function montarReloj() {
   const id = setInterval(tick, 1000);
   return () => clearInterval(id);
 }
-
-// ---------------------------------------------------------------- inactividad
-// Pasados `minutos` sin mover el mouse ni teclear, llama a alVencer. 0 = nunca.
-export function vigilarInactividad(minutos, alVencer) {
-  if (!(minutos > 0)) return () => {};
-  let ultima = Date.now();
-  const marca = () => { ultima = Date.now(); };
-  const evs = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
-  evs.forEach((e) => document.addEventListener(e, marca, { passive: true }));
-  const id = setInterval(() => { if (Date.now() - ultima > minutos * 60000) { clearInterval(id); alVencer(); } }, 15000);
-  return () => { clearInterval(id); evs.forEach((e) => document.removeEventListener(e, marca)); };
-}
