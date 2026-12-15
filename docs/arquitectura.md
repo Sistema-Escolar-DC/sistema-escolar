@@ -23,6 +23,15 @@ dist/apps-script/    Servidor listo para pegar (generado; CI verifica que esté 
 
 Agregar una entrada a `MODULOS` en `fuente/compartido/esquema.js` (campos, permisos, `ambito`, `ui`). Con eso el servidor crea la hoja, valida y autoriza, y la web genera menú, lista (búsqueda, filtro, orden, CSV) y formulario. La lógica propia de un módulo (recibos, arqueo, asientos) se agrega con `defView` y, en el servidor, con validaciones en `procesarCambio_`.
 
+## Configuración por escuela (plantilla)
+
+`fuente/compartido/config-escuela.js` declara todas las opciones (grupos → secciones → opciones con tipo, límites y valor por defecto). Esa única definición alimenta la validación (la misma función corre en el servidor y en la web), los valores de fábrica, la pantalla de Configuración y el asistente inicial. Cada opción es una fila clave/valor de la hoja `CONFIG`; listas y tablas se guardan como JSON.
+
+- Solo el Director guarda (`config.guardar`); la revisión `config_rev` evita pisar cambios de otra sesión; cada cambio entra a la bitácora con el valor anterior y el nuevo (`config_guardar`, `config_asistente`, `config_importar`).
+- Lo que el servidor necesita en cada solicitud (seguridad, respaldos, zona horaria, año fiscal, roles propios, módulos apagados) se copia a las propiedades del script `CFG_AJUSTES` y `CFG_PLANTILLA` al guardar, para no leer la hoja cada vez (`45-config.gs`). `puede()` consulta `PLANTILLA` (roles propios y módulos apagados) sin cambiar el comportamiento de fábrica.
+- En la web, `plantilla.js` aplica colores, tema, logo, formatos, orden del menú, pantalla inicial y cierre por inactividad; `config-ui.js` dibuja los controles de cada tipo de opción.
+- Para agregar una opción: una línea en `CONFIG_GRUPOS`. Aparece sola en la pantalla y se valida sola; si el servidor debe obedecerla, léala de `ajustes_()`.
+
 ## Datos
 
 - Toda fila: `_id` (uid), `_creado`, `_upd_srv` (reloj del servidor, estrictamente creciente), `_por`, `_del` (borrado lógico), `_cv` (marca del servidor por campo).

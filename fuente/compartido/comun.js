@@ -4,6 +4,24 @@
 // quita esas líneas y la palabra `export`, y concatena los archivos, así que todo queda en un mismo ámbito).
 
 export const ROLES = ['Director', 'Contador', 'Tesorero', 'Digitador', 'Consulta'];
+
+// Personalización por escuela. La fijan el servidor (en cada solicitud) y la web (al cargar la configuración):
+//   roles    { nombre: { b: rol base, m: { módulo: 'n' | 'l' | 'e' | 'x' } } }   roles personalizados
+//   apagados { módulo: true }                                                     módulos desactivados
+//   formato  moneda y números; fecha: formato de fechas en pantalla
+// Sin configuración se comporta como siempre ($1,234.50 y los cinco roles de fábrica).
+export const PLANTILLA = {
+  roles: {},
+  apagados: {},
+  formato: { simbolo: '$', pos: 'antes', miles: ',', decimal: '.' },
+  fecha: 'DD/MM/AAAA',
+};
+export function fijarPlantilla(p) {
+  PLANTILLA.roles = (p && p.roles) || {};
+  PLANTILLA.apagados = (p && p.apagados) || {};
+  PLANTILLA.formato = Object.assign({ simbolo: '$', pos: 'antes', miles: ',', decimal: '.' }, p && p.formato);
+  PLANTILLA.fecha = (p && p.fecha) || 'DD/MM/AAAA';
+}
 export const SISTEMA = ['_id', '_creado', '_upd_srv', '_por', '_del', '_cv'];
 export const ID_RE = /^[a-z0-9]{10,32}$/;
 
@@ -34,9 +52,11 @@ export function centavosATexto(c) {
 
 export function formatoDinero(c) {
   if (!Number.isSafeInteger(c)) return '';
+  const f = PLANTILLA.formato;
   const a = Math.abs(c);
-  const ent = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return (c < 0 ? '-$' : '$') + ent + '.' + String(a % 100).padStart(2, '0');
+  const ent = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, f.miles);
+  const num = ent + f.decimal + String(a % 100).padStart(2, '0');
+  return (c < 0 ? '-' : '') + (f.pos === 'despues' ? num + ' ' + f.simbolo : f.simbolo + num);
 }
 
 export function sumaCentavos(lista) {
@@ -59,6 +79,13 @@ export function normalizar(s) {
 // ---------- permisos ----------
 export function puede(modulo, rol, accion) {
   if (!modulo || !modulo.permisos) return false;
+  if (PLANTILLA.apagados[modulo.clave]) return false;
+  const rp = PLANTILLA.roles[rol];
+  if (rp) {   // rol personalizado: lo indicado para el módulo; si no, lo del rol base
+    const n = rp.m[modulo.clave];
+    if (n) return modulo.soloServidor ? false : n === 'x' || (n === 'e' && accion !== 'eliminar') || (n === 'l' && accion === 'leer');
+    rol = rp.b;
+  } else if (ROLES.indexOf(rol) < 0) return false;   // rol que ya no existe: sin acceso
   if (rol === 'Director') return !modulo.soloServidor;
   const p = modulo.permisos[accion];
   return p === '*' || (Array.isArray(p) && p.indexOf(rol) >= 0);

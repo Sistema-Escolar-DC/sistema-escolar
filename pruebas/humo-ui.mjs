@@ -32,6 +32,8 @@ try {
   await pag.fill('[name=clave]', 'ClaveSegura#1'); await pag.fill('[name=clave2]', 'ClaveSegura#1');
   await pag.click('#suForm button');
   await pag.waitForSelector('#app:not(.hidden)');
+  await pag.waitForSelector('.asistente');   // la primera vez se ofrece el asistente de configuración
+  await pag.click('[data-omitir]');
   assert.match(await pag.textContent('#view'), /Buenos|Buenas/);
   assert.match(await pag.textContent('#nav'), /Proveedores/);
   assert.match(await pag.textContent('#nav'), /Usuarios y roles/);

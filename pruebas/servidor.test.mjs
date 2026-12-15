@@ -285,10 +285,12 @@ test('configuración de la escuela y perfil de sesión', () => {
   const { s, dir, crearUsuario } = preparar();
   assert.equal(dir.config.escuela_nombre, 'Centro Escolar');
   assert.equal(s.llamar({ accion: 'config.guardar', token: crearUsuario('xavier', 'Contador').token, config: {} }).codigo, 'PERMISO');
-  const r = s.llamar({ accion: 'config.guardar', token: dir.token, config: { escuela_nombre: 'C.E. Dr. Humberto Romero', hack: 'x' } });
-  assert.equal(r.config.escuela_nombre, 'C.E. Dr. Humberto Romero'); assert.ok(!('hack' in r.config));
+  const mala = s.llamar({ accion: 'config.guardar', token: dir.token, config: { escuela_nombre: 'Colegio Ejemplo', hack: 'x' } });
+  assert.equal(mala.ok, false, 'las opciones desconocidas se rechazan'); assert.match(mala.mensaje, /desconocida/);
+  const r = s.llamar({ accion: 'config.guardar', token: dir.token, config: { escuela_nombre: 'Colegio Ejemplo' } });
+  assert.equal(r.config.escuela_nombre, 'Colegio Ejemplo'); assert.ok(!('hack' in r.config));
   const ses = s.llamar({ accion: 'sesion', token: dir.token });
-  assert.equal(ses.config.escuela_nombre, 'C.E. Dr. Humberto Romero');
+  assert.equal(ses.config.escuela_nombre, 'Colegio Ejemplo');
   assert.equal(ses.permisos.rubros.eliminar, true); assert.ok(!('usuarios' in ses.permisos));
 });
 
