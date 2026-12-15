@@ -5,10 +5,11 @@ import { MESES_NOMBRE, TURNOS } from './compartido/reglas-personal.js';
 import { cargarAcademico } from './academico-datos.js';
 import { INFORMES, construirInforme, nombreArchivo } from './informes.js';
 import { htmlInforme, pdfInforme, xlsxInforme } from './exportar.js';
+import { Sesion } from './sesion.js';
 
 defView('reportes', 'Reportes', (cont, app) => {
   let D = null, vivo = true, clave = 'gestion';
-  const P = { desde: '', hasta: '', docente: '', mes: '', turno: '', fecha: '' };
+  const P = { desde: '', hasta: '', docente: '', mes: '', turno: Sesion.turno(), fecha: '' };
   const visibles = () => INFORMES.filter((i) => (i.datos === 'expedientes' ? app.puede('expedientes', 'leer') : app.puede(i.datos === 'carga' ? 'carga' : i.datos, 'leer')));
 
   const modelo = () => { try { return construirInforme(clave, { ...P }, D, app.perfil().config); } catch (e) { toast(e.message, 'err'); return null; } };

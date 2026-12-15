@@ -10,6 +10,7 @@ import {
 import { cargarPersonal, docDe, etiquetaTurno, chipSaldo, franjaSaldos } from './personal-datos.js';
 import { validarTelefono, validarCorreo } from './contacto.js';
 import { abrirFormulario } from './motor.js';
+import { Sesion } from './sesion.js';
 
 defMenu('Personal', [
   { ruta: 'docentes', titulo: 'Docentes', icono: 'docentes', modulo: 'docentes' },
@@ -164,7 +165,7 @@ function formularioDocente(app, D, doc) {
 // ---------------------------------------------------------------- lista de docentes
 defView('docentes', 'Docentes', (cont, app) => {
   let D = null, vivo = true;
-  const est = { q: '', estado: 'act', turno: '' };
+  const est = { q: Sesion.tomarBusqueda(), estado: 'act', turno: Sesion.turno() };
   const puedeEsc = app.puede('docentes', 'escribir'), puedeDel = app.puede('docentes', 'eliminar'), verExp = app.puede('expedientes', 'leer');
   const verSaldo = app.puede('permisos', 'leer');
 
@@ -230,12 +231,12 @@ defView('docentes', 'Docentes', (cont, app) => {
 // ---------------------------------------------------------------- saldos de permisos
 defView('saldos', 'Saldos de permisos', (cont, app) => {
   let D = null, vivo = true;
-  const est = { q: '', bajo: false, hasta: '', orden: 'nombre' };
+  const est = { q: '', bajo: false, hasta: '', orden: 'nombre', turno: Sesion.turno() };
   const pintar = () => {
     if (!D) return;
     const y = D.anio, hasta = est.hasta || y + '-12-31', q = normalizar(est.q);
     const T = D.tipos.filter((t) => t.limite_dias > 0 && t.estado !== 'Inactivo');
-    let L = D.docentes.filter((d) => d.estado !== 'Inactivo' && (!q || normalizar(d.nombre + ' ' + d.nip).includes(q))).map((d) => {
+    let L = D.docentes.filter((d) => d.estado !== 'Inactivo' && (!est.turno || plazasDe(D.plazas, d._id, true).some((p) => p.turno === est.turno)) && (!q || normalizar(d.nombre + ' ' + d.nip).includes(q))).map((d) => {
       const turno = (plazasDe(D.plazas, d._id, true)[0] || {}).turno;
       return { d, s: saldosDocente({ docenteId: d._id, anio: y, permisos: D.permisos, tipos: D.tipos, plazas: D.plazas, cfg: D.cfg, turno, hasta }) };
     });

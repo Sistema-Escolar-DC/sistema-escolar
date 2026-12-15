@@ -479,7 +479,21 @@ export const CONFIG_CLAVES = [
   { k: 'personal_alerta_saldo_dias', et: 'Avisar cuando el saldo baje a (días)', def: '1', t: 'numero', grupo: 'Reglas de personal' },
   { k: 'personal_alerta_tardias', et: 'Avisar con tantas llegadas tardías en el mes', def: '3', t: 'numero', grupo: 'Reglas de personal' },
   { k: 'personal_saldo_ambos', et: 'Docentes en ambos turnos: saldo de permisos', def: 'compartido', t: 'lista', op: ['compartido', 'separado'], grupo: 'Reglas de personal' },
+  { k: 'sesion_inactividad_min', et: 'Cerrar la sesión tras estos minutos sin usar el sistema (0 = nunca)', def: '30', t: 'numero', grupo: 'Seguridad' },
+  { k: 'mod_carga', et: 'Carga académica y horarios', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
+  { k: 'mod_aulas', et: 'Aulas y reservas', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
+  { k: 'mod_suplencias', et: 'Suplencias', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
+  { k: 'mod_comisiones', et: 'Comités y comisiones', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
 ];
+
+// Módulos que cada escuela puede ocultar del menú si no los usa. Ocultar no borra datos: solo quita las pantallas.
+export const MODULOS_OPCIONALES = [
+  { k: 'mod_carga', rutas: ['carga', 'horario', 'm/secciones', 'm/materias', 'm/plan_estudios', 'm/bloques_horario'] },
+  { k: 'mod_aulas', rutas: ['aulas'] },
+  { k: 'mod_suplencias', rutas: ['suplencias'] },
+  { k: 'mod_comisiones', rutas: ['comisiones'] },
+];
+export const rutaOculta = (config, ruta) => MODULOS_OPCIONALES.some((m) => m.rutas.includes(ruta) && config && config[m.k] === 'Oculto');
 
 export function modulosSincronizables() {
   return Object.keys(MODULOS).filter((k) => !MODULOS[k].soloServidor);

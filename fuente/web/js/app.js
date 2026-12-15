@@ -1,5 +1,5 @@
 // Arranque: pantallas de acceso, estructura general, enrutador y sincronización.
-import { MODULOS } from './compartido/esquema.js';
+import { MODULOS, rutaOculta } from './compartido/esquema.js';
 import { defMod, itemsMenu, vistaDe } from './registro.js';
 import { Almacen, AdaptadorIDB, AdaptadorMemoria, Datos } from './almacen.js';
 import { crearApi, ErrorApi, ErrorRed } from './api.js';
@@ -7,6 +7,7 @@ import { Sincronizador } from './sincronizacion.js';
 import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
+import { pintarMenu, marcarActiva, montarTurno, montarBuscador, montarCampana, montarReloj, vigilarInactividad } from './marco.js';
 import './vistas.js';
 import './vistas-inicio.js';
 import './vistas-docentes.js';
@@ -38,7 +39,7 @@ const app = {
   async actualizarPerfil(cambios) { const p = { ...Sesion.perfil(), ...cambios }; Sesion.guardar(p); armarMarco(); },
   async cambiarClave(actual, nueva) { const r = await api('cuenta.cambiarClave', { actual, nueva }); Sesion.guardar(r); },
 };
-let limpieza = null;
+let limpieza = null, campana = null, detenerInactividad = null;
 
 // ---------------------------------------------------------------- acceso
 const ORDEN = ['Principal', 'Personal', 'Académico', 'Agenda', 'Análisis', 'Catálogos', 'Administración', 'Cuenta'];
@@ -145,20 +146,22 @@ function limpiarSesionUI() {
 
 // ---------------------------------------------------------------- marco
 function visible(it) {
+  const p = Sesion.perfil();
+  if (p && rutaOculta(p.config, it.ruta)) return false;
   if (it.modulo) return Sesion.puede(it.modulo, 'leer');
   return !it.roles || it.roles.includes(Sesion.rol());
 }
+const rutaActual = () => { const r = location.hash.replace(/^#\/?/, '') || 'inicio'; return r.startsWith('m/') ? r : r.split('/')[0]; };
 
 function armarMarco() {
   const p = Sesion.perfil();
   $('#app').classList.remove('hidden');
   $('#sideName').textContent = p.config.escuela_nombre;
   const items = itemsMenu().filter(visible);
-  $('#nav').innerHTML = ORDEN.map((sec) => {
-    const its = items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50));
-    return its.length ? `<div class="sec">${esc(sec)}</div>` + its.map((i) => `<button data-ruta="${i.ruta}">${icono(i.icono || 'etiqueta')}<span>${esc(i.titulo)}</span></button>`).join('') : '';
-  }).join('');
-  $$('#nav button').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });
+  const secciones = ORDEN.map((sec) => ({ nombre: sec === 'Principal' ? '' : sec, items: items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50)) })).filter((x) => x.items.length);
+  pintarMenu(secciones, rutaActual());
+  $$('#nav button[data-ruta]').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });
+  $('#gq').placeholder = (Sesion.puede('expedientes', 'leer') ? 'Buscar docente por nombre, NIP o DUI' : 'Buscar docente por nombre o NIP') + '  (Ctrl+K)';
   const ys = $('#yearSel');
   ys.innerHTML = p.anios.map((a) => `<option ${a === Sesion.anio() ? 'selected' : ''}>${a}</option>`).join('');
   ys.onchange = () => { Sesion.setAnio(Number(ys.value)); render(); sync.pedir(0); };
@@ -167,6 +170,13 @@ function armarMarco() {
   $('#uRole').textContent = p.usuario.rol;
   $('#sideFoot').textContent = 'Versión ' + document.querySelector('meta[name=app-version]').content;
   pintarEstado(sync.estado);
+  if (campana) campana.refrescar();
+  if (detenerInactividad) detenerInactividad();
+  detenerInactividad = vigilarInactividad(Number(p.config.sesion_inactividad_min), () => {
+    // Se cierra la sesión pero no se borran los datos del equipo: si no se habían enviado, siguen en la cola.
+    limpiarSesionUI(); Sesion.cerrar(); location.hash = '';
+    pantallaAcceso('Sesión cerrada por inactividad. Los cambios sin enviar siguen guardados en este equipo.');
+  });
 }
 
 function pintarEstado(e) {
@@ -194,13 +204,13 @@ async function render() {
   let titulo = 'Inicio', fn = null;
   if (r.startsWith('m/')) {
     const mod = MODULOS[r.slice(2)];
-    if (mod && !mod.soloServidor && Sesion.puede(mod.clave, 'leer')) { titulo = mod.titulo; fn = () => renderLista(app, mod, cont); }
+    if (mod && !mod.soloServidor && Sesion.puede(mod.clave, 'leer') && !rutaOculta(Sesion.perfil().config, r)) { titulo = mod.titulo; fn = () => renderLista(app, mod, cont); }
   } else {
     const v = vistaDe(ruta);
-    if (v && (!v.roles || v.roles.includes(Sesion.rol())) && (!v.modulo || Sesion.puede(v.modulo, 'leer'))) { titulo = v.titulo; fn = () => v.render(cont, app, partes); }
+    if (v && (!v.roles || v.roles.includes(Sesion.rol())) && (!v.modulo || Sesion.puede(v.modulo, 'leer')) && !rutaOculta(Sesion.perfil().config, ruta)) { titulo = v.titulo; fn = () => v.render(cont, app, partes); }
   }
   $('#vTitle').textContent = titulo;
-  $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.ruta === (r.startsWith('m/') ? r : ruta)));
+  marcarActiva(r.startsWith('m/') ? r : ruta);
   if (!fn) { cont.innerHTML = '<div class="alert warn">No tiene acceso a esta sección o no existe.</div>'; return; }
   try { limpieza = (await fn()) || null; }
   catch (e) { console.error(e); cont.innerHTML = `<div class="alert bad">No se pudo mostrar esta pantalla: ${esc(e.message)}</div>`; }
@@ -216,6 +226,10 @@ async function arrancar() {
   bus.on('rechazos', (r) => toast(r.rechazos ? `${r.rechazos} cambio(s) no se guardaron. Vea Mi cuenta.` : `Se conservó el valor del servidor en ${r.conflictos} campo(s) que otra persona cambió antes. Vea Mi cuenta.`, 'err', 9000));
   $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
   $('#logoutBtn').onclick = salir;
+  montarTurno(); montarReloj();
+  campana = montarCampana(app);
+  montarBuscador(app, () => itemsMenu().filter(visible).map((i) => ({ ruta: i.ruta, titulo: i.titulo, seccion: i.seccion })));
+  bus.on('turno', () => render());
   $('#side').addEventListener('click', (e) => { if (e.target.closest('#nav button')) $('#side').classList.remove('open'); });
 
   if (Sesion.perfil() && !Sesion.vencida()) {          // sesión guardada: entra aunque no haya internet

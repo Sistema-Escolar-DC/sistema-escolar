@@ -8,13 +8,14 @@ import {
 } from './compartido/reglas-personal.js';
 import { cargarPersonal, docDe, etiquetaTurno, docentesDelTurno } from './personal-datos.js';
 import { abrirFormulario } from './motor.js';
+import { Sesion } from './sesion.js';
 
 const T_LLEGADA = TIPOS_ASISTENCIA[0], T_SALIDA = TIPOS_ASISTENCIA[1], T_INASIST = TIPOS_ASISTENCIA[2];
 
 defView('asistencia', 'Llegadas tardías e inasistencias', (cont, app) => {
   let D = null, vivo = true, tab = 'dia', sucio = false;
   const puedeEsc = app.puede('asistencia', 'escribir'), puedeDel = app.puede('asistencia', 'eliminar');
-  const est = { turno: '', fecha: '', mes: '', q: '', tipo: '', just: '', soloLab: true, filtro: '' };
+  const est = { turno: Sesion.turno(), fecha: '', mes: '', q: '', tipo: '', just: '', soloLab: true, filtro: '' };
 
   const fechaPorDefecto = () => (hoyISO().startsWith(String(app.anio())) ? hoyISO() : app.anio() + '-12-31');
   const plazaDe = (d, turno) => plazasDe(D.plazas, d._id, true).find((p) => p.turno === turno);

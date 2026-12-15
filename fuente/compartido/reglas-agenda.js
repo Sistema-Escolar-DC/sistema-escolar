@@ -71,6 +71,37 @@ export function avanceEntrega({ entrega, estados, docentes, plazas, hoy }) {
 // ---------------------------------------------------------------- avisos
 export const avisoVigente = (a, hoy) => a.fecha_inicio <= hoy && (!a.fecha_fin || a.fecha_fin >= hoy);
 
+// ---------------------------------------------------------------- campana de avisos
+// Lo que la campana y la franja superior muestran: entregas por vencer, avisos urgentes, eventos de hoy y alertas críticas del personal.
+// Cada elemento: { nivel: 'bad'|'warn'|'ok', tipo, texto, detalle, ruta }. Ordenados de lo más urgente a lo menos.
+export function notificaciones({ hoy, turno, entregas, estados, docentes, plazas, avisos, eventos, alertas }) {
+  const out = [];
+  const delTurno = (d) => !turno || d === 'Todos' || !d || d === turno;
+  for (const e of vivasAg(entregas)) {
+    if (e.estado === 'Cerrada' || !delTurno(e.destino)) continue;
+    const av = avanceEntrega({ entrega: e, estados, docentes, plazas, hoy });
+    if (!av.pendientes.length || av.dias > 3) continue;
+    const pend = av.pendientes.length + ' sin entregar';
+    if (av.dias < 0) out.push({ nivel: 'bad', tipo: 'entrega', texto: 'Entrega vencida: ' + e.nombre, detalle: 'Venció hace ' + (-av.dias) + (av.dias === -1 ? ' día · ' : ' días · ') + pend, ruta: 'entregas', orden: 0 + av.dias / 1000 });
+    else if (av.dias === 0) out.push({ nivel: 'bad', tipo: 'entrega', texto: 'Vence hoy: ' + e.nombre, detalle: pend, ruta: 'entregas', orden: 1 });
+    else out.push({ nivel: 'warn', tipo: 'entrega', texto: 'Vence en ' + av.dias + (av.dias === 1 ? ' día: ' : ' días: ') + e.nombre, detalle: pend, ruta: 'entregas', orden: 2 + av.dias / 10 });
+  }
+  for (const a of vivasAg(avisos)) {
+    if (!avisoVigente(a, hoy) || !delTurno(a.destino)) continue;
+    if (a.importancia === 'Urgente') out.push({ nivel: 'bad', tipo: 'aviso', texto: 'Aviso urgente: ' + a.titulo, detalle: '', ruta: 'avisos', orden: 4 });
+    else if (a.fecha_inicio === hoy) out.push({ nivel: 'ok', tipo: 'aviso', texto: 'Aviso nuevo: ' + a.titulo, detalle: '', ruta: 'avisos', orden: 8 });
+  }
+  for (const e of vivasAg(eventos)) {
+    if (!delTurno(e.turno) || e.fecha > hoy || (e.hasta || e.fecha) < hoy) continue;
+    out.push({ nivel: 'ok', tipo: 'evento', texto: 'Hoy: ' + e.titulo, detalle: [e.inicio && e.inicio + (e.fin ? '–' + e.fin : ''), e.lugar].filter(Boolean).join(' · '), ruta: 'calendario', orden: 9 });
+  }
+  for (const a of alertas || []) {
+    if (a.nivel !== 'bad') continue;
+    out.push({ nivel: 'bad', tipo: 'personal', texto: a.nombre, detalle: a.texto, ruta: a.clase === 'saldo' ? 'saldos' : 'expediente/' + a.docente, orden: 5 });
+  }
+  return out.sort((x, y) => x.orden - y.orden);
+}
+
 // ---------------------------------------------------------------- calendario
 // Devuelve { 'AAAA-MM-DD': [{ tipo, texto, nivel, id }] } con todo lo que pasa en el mes.
 // tipo: feriado | evento | entrega | permiso | cumple | aviso. Los permisos y cumpleaños solo se incluyen si se pasan los datos.
