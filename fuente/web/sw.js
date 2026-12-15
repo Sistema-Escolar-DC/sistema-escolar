@@ -4,7 +4,7 @@ const CACHE = 'escuela-' + VERSION;
 const ARCHIVOS = __ARCHIVOS__;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('escuela-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

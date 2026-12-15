@@ -120,6 +120,7 @@ table.t th.sort{cursor:pointer} table.t th.sort:hover{color:var(--brand)}
 .modal.wide{max-width:980px}
 .modal .mh{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:#fff;z-index:2}
 .modal .mh h3{margin:0;font-size:16px} .modal .mb{padding:16px 18px} .modal .mf{padding:12px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;position:sticky;bottom:0;background:#fff}
+#updBar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:98;background:#18212f;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100vw - 24px)}
 #toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:99}
 .toast{background:#18212f;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;gap:12px;align-items:center;max-width:420px;animation:tin .2s}
 .toast.ok{background:#14532d} .toast.err{background:#7f1d1d} .toast button{all:unset;cursor:pointer;font-weight:700;color:#ffd75e}
