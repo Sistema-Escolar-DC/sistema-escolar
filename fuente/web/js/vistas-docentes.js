@@ -12,7 +12,7 @@ import { validarTelefono, validarCorreo } from './contacto.js';
 import { abrirFormulario } from './motor.js';
 import { Sesion } from './sesion.js';
 import { dialogoPlantilla, dialogoImportar } from './docentes-excel.js';
-import { dialogoEnviarExpedientes } from './correo.js';
+import { dialogoEnviarExpedientes, aBase64 } from './correo.js';
 import { construirInforme, nombreArchivo } from './informes.js';
 import { xlsxInforme } from './exportar.js';
 import { imprimirInforme } from './imprimir.js';
@@ -319,6 +319,7 @@ const FORM_ITEM = {
 
 function formularioItem(app, docenteId, tipo, item, alGuardar) {
   const f = FORM_ITEM[tipo];
+  const puedeArchivo = tipo !== 'Historial' && app.puede('expedientes', 'escribir');
   const m = modal({
     titulo: (item ? 'Editar ' : 'Agregar ') + f.et.toLowerCase(),
     cuerpo: `<div class="fgrid">
@@ -328,7 +329,11 @@ function formularioItem(app, docenteId, tipo, item, alGuardar) {
       ${f.nivel ? `<label class="f">Nivel<select class="i" data-c="nivel"><option value=""></option>${EXP_NIVELES.map((n) => `<option ${n === (item && item.nivel) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
       <label class="f">Fecha<input class="i" type="date" data-c="fecha" value="${esc(item ? item.fecha : '')}"></label>
       ${f.vence ? `<label class="f">${tipo === 'Historial' ? 'Termina' : 'Vence'}<input class="i" type="date" data-c="vence" value="${esc(item ? item.vence : '')}"></label>` : ''}
-      <label class="f full">Enlace al archivo escaneado (https, p. ej. de Google Drive)<input class="i" type="url" data-c="enlace" value="${esc(item ? item.enlace : '')}" placeholder="https://" maxlength="500"></label>
+      ${puedeArchivo ? `<div class="f full"><span>Archivo escaneado (PDF, JPG o PNG, hasta 8 MB)</span>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${item && item.archivo_id ? `<span class="tag ok" data-actual>${esc(item.archivo_nombre || 'archivo')}</span><label class="small row"><input type="checkbox" data-quitar-arch> Quitar el archivo guardado</label>` : ''}
+        <input class="i" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-arch style="max-width:320px"></div>
+        <span class="small muted">Se guarda en la carpeta privada del sistema en Drive. Requiere conexión.</span></div>` : ''}
+      <label class="f full">Enlace al archivo escaneado (https, opcional)<input class="i" type="url" data-c="enlace" value="${esc(item ? item.enlace : '')}" placeholder="https://" maxlength="500"></label>
       <label class="f chk"><input type="checkbox" data-c="sin_archivo" ${item && item.sin_archivo ? 'checked' : ''}> Existe solo en papel (sin archivo digital)</label>
       <label class="f full">Observaciones<input class="i" data-c="obs" value="${esc(item ? item.obs : '')}" maxlength="500"></label></div>
       <div class="alert warn hidden" data-msg style="margin-top:12px"></div>`,
@@ -342,8 +347,27 @@ function formularioItem(app, docenteId, tipo, item, alGuardar) {
     const msg = $('[data-msg]', m.el);
     if (v.errores.length) { msg.textContent = v.errores.map((e) => e.mensaje).join(' · '); msg.classList.remove('hidden'); return; }
     if (datos.fecha && datos.vence && datos.vence < datos.fecha) { msg.textContent = 'La fecha final es anterior a la inicial.'; msg.classList.remove('hidden'); return; }
-    try { await app.datos.guardar('expediente_items', item && item._id, datos); m.cerrar(); toast('Guardado', 'ok'); app.sync.pedir(); if (alGuardar) alGuardar(); }
-    catch (e) { msg.textContent = e.message; msg.classList.remove('hidden'); }
+    const inp = $('[data-arch]', m.el), btn = $('[data-si]', m.el);
+    let subido = null;
+    try {
+      if (inp && inp.files[0]) {
+        const a = inp.files[0];
+        if (a.size > 8 * 1024 * 1024) throw new Error('El archivo supera los 8 MB.');
+        if (!navigator.onLine) throw new Error('Subir un archivo requiere conexión con el servidor.');
+        btn.disabled = true; btn.textContent = 'Subiendo…';
+        const r = await app.api('archivos.subir', { docente: docenteId, nombre: a.name, datos: aBase64(new Uint8Array(await a.arrayBuffer())) });
+        subido = r;
+        Object.assign(datos, { archivo_id: r.id, archivo_nombre: r.nombre, archivo_tam: r.tam, sin_archivo: false });
+      } else if (item && item.archivo_id) {
+        const quitar = $('[data-quitar-arch]', m.el) && $('[data-quitar-arch]', m.el).checked;
+        Object.assign(datos, quitar ? { archivo_id: '', archivo_nombre: '', archivo_tam: 0 } : { archivo_id: item.archivo_id, archivo_nombre: item.archivo_nombre, archivo_tam: item.archivo_tam });
+      }
+      await app.datos.guardar('expediente_items', item && item._id, datos); m.cerrar(); toast('Guardado', 'ok'); app.sync.pedir(); if (alGuardar) alGuardar();
+    } catch (e) {
+      if (subido) app.api('archivos.eliminar', { id: subido.id }).catch(() => {});
+      btn.disabled = false; btn.textContent = 'Guardar';
+      msg.textContent = e.message; msg.classList.remove('hidden');
+    }
   };
 }
 
@@ -359,7 +383,7 @@ defView('expediente', 'Expediente del docente', (cont, app, partes) => {
       <div class="tw" style="margin-top:10px"><table class="t"><thead><tr>${cols.map((c) => `<th>${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>${L.length ? L.map((i) => `<tr data-item="${i._id}">${cols.map((c) => `<td>${c[1](i, venceTag)}</td>`).join('')}
         <td class="acts">${puedeEsc ? `<button class="ib" data-edit-item title="Editar" aria-label="Editar">${icono('editar')}</button><button class="ib del" data-del-item title="Eliminar" aria-label="Eliminar">${icono('borrar')}</button>` : ''}</td></tr>`).join('') : `<tr><td colspan="${cols.length + 1}" class="empty">Sin registros.</td></tr>`}</tbody></table></div>`;
   };
-  const archivo = (i) => (i.enlace && /^https:\/\//i.test(i.enlace) ? `<a href="${esc(i.enlace)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a>` : i.sin_archivo ? '<span class="muted">Solo en papel</span>' : '<span class="muted">Sin archivo</span>');
+  const archivo = (i) => i.archivo_id ? `<button class="btn sm" data-abrir-arch="${esc(i.archivo_id)}" data-nombre="${esc(i.archivo_nombre || 'archivo')}">Descargar</button>` : (i.enlace && /^https:\/\//i.test(i.enlace) ? `<a href="${esc(i.enlace)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a>` : i.sin_archivo ? '<span class="muted">Solo en papel</span>' : '<span class="muted">Sin archivo</span>');
 
   const cuerpo = (d) => {
     const ex = D.expedientes.find((e) => e.docente === d._id) || null;
@@ -419,7 +443,17 @@ defView('expediente', 'Expediente del docente', (cont, app, partes) => {
   const cargar = async () => { D = await cargarPersonal(app); pintar(); };
 
   cont.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-tab],[data-add],[data-edit-item],[data-del-item],[data-edit-exp],tr.click'); if (!t || !D) return;
+    const t = e.target.closest('[data-tab],[data-add],[data-edit-item],[data-del-item],[data-edit-exp],[data-abrir-arch],tr.click'); if (!t || !D) return;
+    if (t.hasAttribute('data-abrir-arch')) {
+      if (!navigator.onLine) return toast('Abrir archivos requiere conexión con el servidor.', 'err');
+      t.disabled = true;
+      try {
+        const r = await app.api('archivos.obtener', { id: t.dataset.abrirArch });
+        const bin = atob(r.datos), b = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
+        descargar(t.dataset.nombre || r.nombre, b, r.mime);
+      } catch (err) { toast(err.message, 'err'); }
+      t.disabled = false; return;
+    }
     if (t.matches('tr.click')) { location.hash = '#/expediente/' + t.dataset.id; return; }
     const d = docDe(D, docId);
     if (t.dataset.tab) { tab = t.dataset.tab; pintar(); }

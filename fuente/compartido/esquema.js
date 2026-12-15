@@ -151,6 +151,9 @@ export const MODULOS = {
       { k: 'vence', et: 'Vence o termina', t: 'fecha' },
       { k: 'enlace', et: 'Enlace al archivo escaneado (https)', t: 'enlace' },
       { k: 'sin_archivo', et: 'Existe solo en papel', t: 'bool' },
+      { k: 'archivo_id', et: 'Archivo guardado en Drive (id)', t: 'texto', max: 80 },
+      { k: 'archivo_nombre', et: 'Nombre del archivo', t: 'texto', max: 120 },
+      { k: 'archivo_tam', et: 'Tamaño del archivo (bytes)', t: 'numero', min: 0 },
       { k: 'obs', et: 'Observaciones', t: 'textoLargo', max: 500 },
     ],
     permisos: { leer: ADM, escribir: ADM, eliminar: ADM },
@@ -438,6 +441,16 @@ export const MODULOS = {
       { k: 'version_sesion', t: 'numero' },
     ],
   },
+  calendar_enlaces: {
+    clave: 'calendar_enlaces', titulo: 'Enlaces con Google Calendar', ambito: 'g', soloServidor: true, permisos: {},
+    campos: [
+      { k: 'tipo', t: 'texto', req: true, max: 12 },
+      { k: 'ref', t: 'texto', req: true, max: 40 },
+      { k: 'anio', t: 'numero' },
+      { k: 'cal_id', t: 'texto', max: 200 },
+      { k: 'huella', t: 'texto', max: 20 },
+    ],
+  },
   bitacora: {
     clave: 'bitacora', titulo: 'Bitácora', ambito: 'g', soloServidor: true, permisos: {},
     campos: [
@@ -480,6 +493,9 @@ export const CONFIG_CLAVES = [
   { k: 'personal_alerta_tardias', et: 'Avisar con tantas llegadas tardías en el mes', def: '3', t: 'numero', grupo: 'Reglas de personal' },
   { k: 'personal_saldo_ambos', et: 'Docentes en ambos turnos: saldo de permisos', def: 'compartido', t: 'lista', op: ['compartido', 'separado'], grupo: 'Reglas de personal' },
   { k: 'sesion_inactividad_min', et: 'Cerrar la sesión tras estos minutos sin usar el sistema (0 = nunca)', def: '30', t: 'numero', grupo: 'Seguridad' },
+  { k: 'calendar_activo', et: 'Publicar eventos y entregas en Google Calendar', def: 'No', t: 'lista', op: ['No', 'Sí'], grupo: 'Google Calendar' },
+  { k: 'calendar_nombre', et: 'Nombre del calendario en Google', def: 'Calendario escolar', grupo: 'Google Calendar' },
+  { k: 'calendar_recordatorio_min', et: 'Recordatorio antes del evento, en minutos (0 = sin recordatorio)', def: '30', t: 'numero', grupo: 'Google Calendar' },
   { k: 'mod_carga', et: 'Carga académica y horarios', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
   { k: 'mod_aulas', et: 'Aulas y reservas', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
   { k: 'mod_suplencias', et: 'Suplencias', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
