@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.2.1",
+    "fecha": "2026-12-15",
+    "titulo": "Las actualizaciones llegan más rápido",
+    "cambios": [
+      "El sistema busca versiones nuevas al abrirse, al volver a la pestaña y cada 5 minutos.",
+      "Cuando hay una versión nueva aparece el aviso «Actualizar ahora»: un clic y ya está."
+    ]
+  },
+  {
     "version": "0.2.0",
     "fecha": "2026-12-15",
     "titulo": "Botón «Qué hay de nuevo» y actualizaciones automáticas",
