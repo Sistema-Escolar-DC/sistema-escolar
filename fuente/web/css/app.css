@@ -290,3 +290,5 @@ table.inf-t .ad{text-align:right} table.inf-t .ac{text-align:center} table.inf-t
 .tag.nuevo{background:var(--ok-soft);color:var(--ok);border-color:#bfe3cd} .tag.cambia{background:var(--warn-soft);color:var(--warn);border-color:#f0d3a5}
 .prob{font-size:12.5px;padding:3px 0;border-bottom:1px solid var(--line)} .prob.error{color:var(--bad)} .prob.aviso{color:var(--warn)}
 .progreso{height:8px;border-radius:99px;background:#edf0f5;overflow:hidden} .progreso>i{display:block;height:100%;background:var(--brand);transition:width .2s}
+
+#yearSel{min-width:86px}

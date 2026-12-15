@@ -987,6 +987,37 @@ function avanceEntrega({ entrega, estados, docentes, plazas, hoy }) {
 // ---------------------------------------------------------------- avisos
 const avisoVigente = (a, hoy) => a.fecha_inicio <= hoy && (!a.fecha_fin || a.fecha_fin >= hoy);
 
+// ---------------------------------------------------------------- campana de avisos
+// Lo que la campana y la franja superior muestran: entregas por vencer, avisos urgentes, eventos de hoy y alertas críticas del personal.
+// Cada elemento: { nivel: 'bad'|'warn'|'ok', tipo, texto, detalle, ruta }. Ordenados de lo más urgente a lo menos.
+function notificaciones({ hoy, turno, entregas, estados, docentes, plazas, avisos, eventos, alertas }) {
+  const out = [];
+  const delTurno = (d) => !turno || d === 'Todos' || !d || d === turno;
+  for (const e of vivasAg(entregas)) {
+    if (e.estado === 'Cerrada' || !delTurno(e.destino)) continue;
+    const av = avanceEntrega({ entrega: e, estados, docentes, plazas, hoy });
+    if (!av.pendientes.length || av.dias > 3) continue;
+    const pend = av.pendientes.length + ' sin entregar';
+    if (av.dias < 0) out.push({ nivel: 'bad', tipo: 'entrega', texto: 'Entrega vencida: ' + e.nombre, detalle: 'Venció hace ' + (-av.dias) + (av.dias === -1 ? ' día · ' : ' días · ') + pend, ruta: 'entregas', orden: 0 + av.dias / 1000 });
+    else if (av.dias === 0) out.push({ nivel: 'bad', tipo: 'entrega', texto: 'Vence hoy: ' + e.nombre, detalle: pend, ruta: 'entregas', orden: 1 });
+    else out.push({ nivel: 'warn', tipo: 'entrega', texto: 'Vence en ' + av.dias + (av.dias === 1 ? ' día: ' : ' días: ') + e.nombre, detalle: pend, ruta: 'entregas', orden: 2 + av.dias / 10 });
+  }
+  for (const a of vivasAg(avisos)) {
+    if (!avisoVigente(a, hoy) || !delTurno(a.destino)) continue;
+    if (a.importancia === 'Urgente') out.push({ nivel: 'bad', tipo: 'aviso', texto: 'Aviso urgente: ' + a.titulo, detalle: '', ruta: 'avisos', orden: 4 });
+    else if (a.fecha_inicio === hoy) out.push({ nivel: 'ok', tipo: 'aviso', texto: 'Aviso nuevo: ' + a.titulo, detalle: '', ruta: 'avisos', orden: 8 });
+  }
+  for (const e of vivasAg(eventos)) {
+    if (!delTurno(e.turno) || e.fecha > hoy || (e.hasta || e.fecha) < hoy) continue;
+    out.push({ nivel: 'ok', tipo: 'evento', texto: 'Hoy: ' + e.titulo, detalle: [e.inicio && e.inicio + (e.fin ? '–' + e.fin : ''), e.lugar].filter(Boolean).join(' · '), ruta: 'calendario', orden: 9 });
+  }
+  for (const a of alertas || []) {
+    if (a.nivel !== 'bad') continue;
+    out.push({ nivel: 'bad', tipo: 'personal', texto: a.nombre, detalle: a.texto, ruta: a.clase === 'saldo' ? 'saldos' : 'expediente/' + a.docente, orden: 5 });
+  }
+  return out.sort((x, y) => x.orden - y.orden);
+}
+
 // ---------------------------------------------------------------- calendario
 // Devuelve { 'AAAA-MM-DD': [{ tipo, texto, nivel, id }] } con todo lo que pasa en el mes.
 // tipo: feriado | evento | entrega | permiso | cumple | aviso. Los permisos y cumpleaños solo se incluyen si se pasan los datos.
@@ -1218,6 +1249,9 @@ const MODULOS = {
       { k: 'vence', et: 'Vence o termina', t: 'fecha' },
       { k: 'enlace', et: 'Enlace al archivo escaneado (https)', t: 'enlace' },
       { k: 'sin_archivo', et: 'Existe solo en papel', t: 'bool' },
+      { k: 'archivo_id', et: 'Archivo guardado en Drive (id)', t: 'texto', max: 80 },
+      { k: 'archivo_nombre', et: 'Nombre del archivo', t: 'texto', max: 120 },
+      { k: 'archivo_tam', et: 'Tamaño del archivo (bytes)', t: 'numero', min: 0 },
       { k: 'obs', et: 'Observaciones', t: 'textoLargo', max: 500 },
     ],
     permisos: { leer: ADM, escribir: ADM, eliminar: ADM },
@@ -1505,6 +1539,16 @@ const MODULOS = {
       { k: 'version_sesion', t: 'numero' },
     ],
   },
+  calendar_enlaces: {
+    clave: 'calendar_enlaces', titulo: 'Enlaces con Google Calendar', ambito: 'g', soloServidor: true, permisos: {},
+    campos: [
+      { k: 'tipo', t: 'texto', req: true, max: 12 },
+      { k: 'ref', t: 'texto', req: true, max: 40 },
+      { k: 'anio', t: 'numero' },
+      { k: 'cal_id', t: 'texto', max: 200 },
+      { k: 'huella', t: 'texto', max: 20 },
+    ],
+  },
   bitacora: {
     clave: 'bitacora', titulo: 'Bitácora', ambito: 'g', soloServidor: true, permisos: {},
     campos: [
@@ -1546,7 +1590,24 @@ const CONFIG_CLAVES = [
   { k: 'personal_alerta_saldo_dias', et: 'Avisar cuando el saldo baje a (días)', def: '1', t: 'numero', grupo: 'Reglas de personal' },
   { k: 'personal_alerta_tardias', et: 'Avisar con tantas llegadas tardías en el mes', def: '3', t: 'numero', grupo: 'Reglas de personal' },
   { k: 'personal_saldo_ambos', et: 'Docentes en ambos turnos: saldo de permisos', def: 'compartido', t: 'lista', op: ['compartido', 'separado'], grupo: 'Reglas de personal' },
+  { k: 'sesion_inactividad_min', et: 'Cerrar la sesión tras estos minutos sin usar el sistema (0 = nunca)', def: '30', t: 'numero', grupo: 'Seguridad' },
+  { k: 'calendar_activo', et: 'Publicar eventos y entregas en Google Calendar', def: 'No', t: 'lista', op: ['No', 'Sí'], grupo: 'Google Calendar' },
+  { k: 'calendar_nombre', et: 'Nombre del calendario en Google', def: 'Calendario escolar', grupo: 'Google Calendar' },
+  { k: 'calendar_recordatorio_min', et: 'Recordatorio antes del evento, en minutos (0 = sin recordatorio)', def: '30', t: 'numero', grupo: 'Google Calendar' },
+  { k: 'mod_carga', et: 'Carga académica y horarios', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
+  { k: 'mod_aulas', et: 'Aulas y reservas', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
+  { k: 'mod_suplencias', et: 'Suplencias', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
+  { k: 'mod_comisiones', et: 'Comités y comisiones', def: 'Activo', t: 'lista', op: ['Activo', 'Oculto'], grupo: 'Módulos del menú' },
 ];
+
+// Módulos que cada escuela puede ocultar del menú si no los usa. Ocultar no borra datos: solo quita las pantallas.
+const MODULOS_OPCIONALES = [
+  { k: 'mod_carga', rutas: ['carga', 'horario', 'm/secciones', 'm/materias', 'm/plan_estudios', 'm/bloques_horario'] },
+  { k: 'mod_aulas', rutas: ['aulas'] },
+  { k: 'mod_suplencias', rutas: ['suplencias'] },
+  { k: 'mod_comisiones', rutas: ['comisiones'] },
+];
+const rutaOculta = (config, ruta) => MODULOS_OPCIONALES.some((m) => m.rutas.includes(ruta) && config && config[m.k] === 'Oculto');
 
 function modulosSincronizables() {
   return Object.keys(MODULOS).filter((k) => !MODULOS[k].soloServidor);
@@ -1601,7 +1662,7 @@ function fusionar(actual, cambio, ahora, usuarioId) {
 // ============================================================================
 
 var API_VERSION = 1;
-var SERVIDOR_VERSION = '0.2.1+b9019296';
+var SERVIDOR_VERSION = '0.3.0+e1e2b41f';
 var DIAS_TOKEN = 14;               // duración de la sesión
 var MAX_CAMBIOS = 200;             // cambios por sincronización
 var LIMITE_FILAS = 1500;           // filas por respuesta (el cliente pide más si hace falta)
@@ -2606,6 +2667,313 @@ function respaldoDiario() {
   volcarBitacora_(ctx);
 }
 
+// ===== servidor/60-correo.gs =====
+// ---------- Correo: envío de expedientes a los docentes ----------
+// El correo sale de la cuenta que desplegó el sistema (MailApp). El servidor usa SIEMPRE el correo
+// guardado del docente, nunca el que mande el cliente, y solo adjunta un PDF.
+
+var MAX_PDF_BYTES = 1200000;
+
+function correoValido_(c) {
+  return typeof c === 'string' && c.length <= 120 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(c);
+}
+
+function accionCorreoCuota_(ctx) {
+  return { cuota: MailApp.getRemainingDailyQuota() };
+}
+
+function accionExpedientesEnviar_(ctx, p) {
+  var docente = String(p.docente || '');
+  var asunto = String(p.asunto || '').trim();
+  var mensaje = String(p.mensaje || '');
+  var archivo = String(p.archivo || 'expediente.pdf').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80);
+  if (!/\.pdf$/i.test(archivo)) archivo += '.pdf';
+  if (!asunto || asunto.length > 150 || /[\r\n]/.test(asunto)) throw Err_('DATOS', 'El asunto es obligatorio, de una sola línea y de hasta 150 caracteres.');
+  if (!mensaje.trim() || mensaje.length > 3000) throw Err_('DATOS', 'El mensaje es obligatorio y puede tener hasta 3000 caracteres.');
+  if (typeof p.pdf !== 'string' || !p.pdf || p.pdf.length > Math.ceil(MAX_PDF_BYTES * 4 / 3) + 8) throw Err_('DATOS', 'El PDF falta o es demasiado grande.');
+  var d = cargarMod_(ctx, MODULOS.docentes, null);
+  var fila = d.filas[d.idx[docente]];
+  if (!fila || fila._del) throw Err_('DATOS', 'El docente no existe.');
+  var destino = String(fila.correo || '').trim().toLowerCase();
+  if (!correoValido_(destino)) throw Err_('DATOS', fila.nombre + ' no tiene un correo válido guardado.');
+  var bytes;
+  try { bytes = Utilities.base64Decode(p.pdf); } catch (e) { throw Err_('DATOS', 'El PDF no se pudo leer.'); }
+  if (!bytes || bytes.length < 100 || bytes.length > MAX_PDF_BYTES || bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70) throw Err_('DATOS', 'El archivo adjunto no es un PDF válido.');
+  if (MailApp.getRemainingDailyQuota() < 1) throw Err_('CUOTA', 'Se agotó la cuota diaria de correos de Google. Continúe mañana.');
+  var cfg = leerConfig_(ctx);
+  MailApp.sendEmail({
+    to: destino, subject: asunto, body: mensaje,
+    name: String(cfg.escuela_nombre || 'Centro Escolar').slice(0, 80),
+    attachments: [Utilities.newBlob(bytes, 'application/pdf', archivo)],
+  });
+  bit_(ctx, 'correo_expediente', 'docentes', docente, { para: destino, archivo: archivo, bytes: bytes.length });
+  return { enviado: true, para: destino, cuota: MailApp.getRemainingDailyQuota() };
+}
+
+// ===== servidor/61-archivos.gs =====
+// ---------- Archivos del expediente en Drive ----------
+// Los archivos quedan privados en SISTEMA ESCOLAR/Expedientes. No hay enlaces públicos: la aplicación los pide
+// a este servidor, que comprueba el rol, que el archivo esté en esa carpeta y que un registro del expediente lo use.
+
+var MAX_ARCHIVO_BYTES = 8 * 1024 * 1024;
+var TIPOS_ARCHIVO_ = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+
+function carpetaExpedientes_() {
+  var raiz = DriveApp.getFolderById(secreto_('ID_CARPETA'));
+  var it = raiz.getFoldersByName('Expedientes');
+  return it.hasNext() ? it.next() : raiz.createFolder('Expedientes');
+}
+
+function enCarpeta_(archivo, carpeta) {
+  var ps = archivo.getParents();
+  while (ps.hasNext()) if (ps.next().getId() === carpeta.getId()) return true;
+  return false;
+}
+
+function archivoDeExpediente_(id, carpeta) {
+  if (!/^[A-Za-z0-9_-]{10,80}$/.test(String(id || ''))) throw Err_('DATOS', 'Archivo inválido.');
+  var f;
+  try { f = DriveApp.getFileById(id); } catch (e) { throw Err_('DATOS', 'El archivo ya no existe en Drive.'); }
+  if (!enCarpeta_(f, carpeta)) throw Err_('PERMISO', 'Ese archivo no pertenece a los expedientes.');
+  return f;
+}
+
+function itemsConArchivo_(ctx, id) {
+  return vivas_(ctx, 'expediente_items', 0).filter(function (i) { return i.archivo_id === id; });
+}
+
+function magicoValido_(ext, b) {
+  if (ext === 'pdf') return b[0] === 37 && b[1] === 80 && b[2] === 68 && b[3] === 70;
+  if (ext === 'png') return b[0] === -119 && b[1] === 80 && b[2] === 78 && b[3] === 71;
+  return b[0] === -1 && b[1] === -40 && b[2] === -1;
+}
+
+function accionArchivosSubir_(ctx, p) {
+  var docente = cargarMod_(ctx, MODULOS.docentes, null);
+  var fila = docente.filas[docente.idx[String(p.docente || '')]];
+  if (!fila || fila._del) throw Err_('DATOS', 'El docente no existe.');
+  var nombre = String(p.nombre || '').replace(/[\\\/\r\n]+/g, '_').trim().slice(0, 100);
+  var m = /\.([A-Za-z0-9]{2,5})$/.exec(nombre);
+  var ext = m ? m[1].toLowerCase() : '';
+  if (!TIPOS_ARCHIVO_[ext]) throw Err_('DATOS', 'Solo se aceptan archivos PDF, JPG o PNG.');
+  if (typeof p.datos !== 'string' || !p.datos) throw Err_('DATOS', 'Falta el archivo.');
+  var bytes;
+  try { bytes = Utilities.base64Decode(p.datos); } catch (e) { throw Err_('DATOS', 'No se pudo leer el archivo.'); }
+  if (!bytes || bytes.length < 16) throw Err_('DATOS', 'El archivo está vacío.');
+  if (bytes.length > MAX_ARCHIVO_BYTES) throw Err_('DATOS', 'El archivo supera los 8 MB.');
+  if (!magicoValido_(ext, bytes)) throw Err_('DATOS', 'El contenido no corresponde a un archivo ' + ext.toUpperCase() + '.');
+  var guardado = carpetaExpedientes_().createFile(Utilities.newBlob(bytes, TIPOS_ARCHIVO_[ext], (fila.nip || 'doc') + '_' + ahoraLocal_().replace(/[-: ]/g, '').slice(0, 12) + '_' + nombre));
+  bit_(ctx, 'archivo_subir', 'expediente_items', String(p.docente), { archivo: nombre, bytes: bytes.length });
+  return { id: guardado.getId(), nombre: nombre, tam: bytes.length };
+}
+
+function accionArchivosObtener_(ctx, p) {
+  var carpeta = carpetaExpedientes_();
+  var f = archivoDeExpediente_(p.id, carpeta);
+  if (!itemsConArchivo_(ctx, f.getId()).length) throw Err_('PERMISO', 'Ese archivo no está asociado a ningún registro del expediente.');
+  var blob = f.getBlob(), bytes = blob.getBytes();
+  if (bytes.length > MAX_ARCHIVO_BYTES) throw Err_('DATOS', 'El archivo es demasiado grande para abrirlo desde la aplicación.');
+  bit_(ctx, 'archivo_ver', 'expediente_items', f.getId(), { bytes: bytes.length });
+  return { nombre: blob.getName(), mime: blob.getContentType(), datos: Utilities.base64Encode(bytes) };
+}
+
+// Quita un archivo que se subió pero no llegó a usarse (por ejemplo, el usuario canceló el formulario).
+function accionArchivosEliminar_(ctx, p) {
+  var f = archivoDeExpediente_(p.id, carpetaExpedientes_());
+  if (itemsConArchivo_(ctx, f.getId()).length) throw Err_('DATOS', 'El archivo está en uso; elimine primero el registro del expediente.');
+  f.setTrashed(true);
+  bit_(ctx, 'archivo_quitar', 'expediente_items', f.getId(), '');
+  return { eliminado: true };
+}
+
+// Al guardar un registro del expediente: el archivo debe estar en la carpeta del sistema; si se reemplaza, el anterior va a la papelera.
+REGLAS_.expediente_items = function (ctx, d, fila, actual) {
+  var nuevo = fila.archivo_id || '', previo = actual ? (actual.archivo_id || '') : '';
+  if (nuevo && nuevo !== previo) archivoDeExpediente_(nuevo, carpetaExpedientes_());
+  if (previo && previo !== nuevo) quitarArchivoSiLibre_(ctx, previo, fila._id);
+  return {};
+};
+REGLAS_ELIMINAR_.expediente_items = function (ctx, d, actual) {
+  if (actual.archivo_id) quitarArchivoSiLibre_(ctx, actual.archivo_id, actual._id);
+};
+function quitarArchivoSiLibre_(ctx, id, exceptoItem) {
+  try {
+    var otros = itemsConArchivo_(ctx, id).filter(function (i) { return i._id !== exceptoItem; });
+    if (otros.length) return;
+    var f = archivoDeExpediente_(id, carpetaExpedientes_());
+    f.setTrashed(true);
+    bit_(ctx, 'archivo_quitar', 'expediente_items', id, 'Se quitó del expediente');
+  } catch (e) { console.error('archivo: ' + (e && e.message)); }
+}
+
+// ===== servidor/62-calendario.gs =====
+// ---------- Google Calendar ----------
+// Publica los eventos y las fechas límite de entregas en un calendario de Google (de la cuenta que instaló el sistema).
+// La tabla calendar_enlaces recuerda qué evento de Google corresponde a cada registro, así publicar es repetible:
+// crea lo nuevo, actualiza lo que cambió y quita lo que se eliminó.
+
+var MAX_OPS_CALENDARIO = 120;
+
+function calConfig_(ctx) {
+  var c = leerConfig_(ctx);
+  return { activo: c.calendar_activo === 'Sí', nombre: String(c.calendar_nombre || 'Calendario escolar').slice(0, 100) || 'Calendario escolar', recordatorio: Math.max(0, Math.min(10080, Number(c.calendar_recordatorio_min) || 0)) };
+}
+
+function calObtener_(nombre, crear) {
+  var lista = CalendarApp.getCalendarsByName(nombre);
+  for (var i = 0; i < lista.length; i++) if (lista[i].isOwnedByMe()) return lista[i];
+  return crear ? CalendarApp.createCalendar(nombre, { timeZone: 'America/El_Salvador' }) : null;
+}
+
+function huella_(s) {
+  var h = 5381;
+  for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+function fechaLocal_(iso, dias) {
+  var p = iso.split('-');
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + (dias || 0));
+}
+function conHora_(iso, hm) {
+  var p = iso.split('-'), h = String(hm || '00:00').split(':');
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), Number(h[0]), Number(h[1]));
+}
+
+// Lo que debería existir en Google según los datos del sistema.
+function calDeseados_(ctx, anio) {
+  var out = {};
+  vivas_(ctx, 'eventos', anio).forEach(function (e) {
+    var tipo = e.hasta && e.hasta > e.fecha ? 'varios' : 'dia';
+    out['evento|' + e._id] = {
+      tipo: 'evento', ref: e._id, titulo: e.titulo + (e.turno && e.turno !== 'Todos' ? ' (' + e.turno + ')' : ''), lugar: e.lugar || '',
+      descripcion: [e.tipo, e.descripcion].filter(Boolean).join('. '), fecha: e.fecha, hasta: e.hasta || '', inicio: e.inicio || '', fin: e.fin || '', destino: e.turno || 'Todos', modo: tipo,
+    };
+  });
+  vivas_(ctx, 'entregas', anio).forEach(function (e) {
+    out['entrega|' + e._id] = {
+      tipo: 'entrega', ref: e._id, titulo: 'Entrega: ' + e.nombre, lugar: '', descripcion: e.descripcion || '', fecha: e.fecha_limite, hasta: '', inicio: '', fin: '', destino: e.destino || 'Todos', modo: 'dia',
+    };
+  });
+  return out;
+}
+
+function calHuellaDe_(x) {
+  return huella_([x.titulo, x.lugar, x.descripcion, x.fecha, x.hasta, x.inicio, x.fin].join('|'));
+}
+
+function calInvitados_(ctx, destino) {
+  var docs = destinatarios({ destino: destino, docentes: vivas_(ctx, 'docentes', 0), plazas: vivas_(ctx, 'plazas', 0) });
+  var vistos = {}, out = [];
+  docs.forEach(function (d) {
+    var c = String(d.correo || '').trim().toLowerCase();
+    if (correoValido_(c) && !vistos[c]) { vistos[c] = true; out.push(c); }
+  });
+  return out.slice(0, 100);
+}
+
+function calCrearEvento_(cal, x, invitados, recordatorio) {
+  var op = { location: x.lugar, description: x.descripcion };
+  if (invitados && invitados.length) { op.guests = invitados.join(','); op.sendInvites = true; }
+  var ev;
+  if (x.inicio) {
+    var fin = x.fin || x.inicio;
+    var ultimo = x.hasta && x.hasta > x.fecha ? x.hasta : x.fecha;
+    ev = cal.createEvent(x.titulo, conHora_(x.fecha, x.inicio), conHora_(ultimo, x.fin || x.inicio), op);
+  } else {
+    ev = x.hasta && x.hasta > x.fecha ? cal.createAllDayEvent(x.titulo, fechaLocal_(x.fecha), fechaLocal_(x.hasta, 1), op) : cal.createAllDayEvent(x.titulo, fechaLocal_(x.fecha), op);
+  }
+  ev.removeAllReminders();
+  if (recordatorio > 0) ev.addPopupReminder(recordatorio);
+  return ev;
+}
+
+function calActualizarEvento_(ev, x) {
+  ev.setTitle(x.titulo); ev.setLocation(x.lugar); ev.setDescription(x.descripcion);
+  if (x.inicio) {
+    var ultimo = x.hasta && x.hasta > x.fecha ? x.hasta : x.fecha;
+    ev.setTime(conHora_(x.fecha, x.inicio), conHora_(ultimo, x.fin || x.inicio));
+  } else if (x.hasta && x.hasta > x.fecha) ev.setAllDayDates(fechaLocal_(x.fecha), fechaLocal_(x.hasta, 1));
+  else ev.setAllDayDate(fechaLocal_(x.fecha));
+}
+
+function accionCalendarEstado_(ctx, p) {
+  var c = calConfig_(ctx);
+  var enlaces = vivas_(ctx, 'calendar_enlaces', 0).filter(function (e) { return e.anio === Number(p.anio); });
+  var deseados = c.activo ? calDeseados_(ctx, Number(p.anio)) : {};
+  var pendientes = 0;
+  var porClave = {};
+  enlaces.forEach(function (e) { porClave[e.tipo + '|' + e.ref] = e; });
+  Object.keys(deseados).forEach(function (k) { var e = porClave[k]; if (!e || e.huella !== calHuellaDe_(deseados[k])) pendientes++; });
+  enlaces.forEach(function (e) { if (!deseados[e.tipo + '|' + e.ref]) pendientes++; });
+  return { activo: c.activo, nombre: c.nombre, publicados: enlaces.length, pendientes: c.activo ? pendientes : 0 };
+}
+
+function accionCalendarPublicar_(ctx, p) {
+  var c = calConfig_(ctx), anio = Number(p.anio);
+  if (!c.activo) throw Err_('DATOS', 'Google Calendar está desactivado. Actívelo en Configuración → Google Calendar.');
+  if (!anio || !prop_('ID_ANIO_' + anio)) throw Err_('DATOS', 'El año no existe.');
+  var invitar = p.invitar === true;
+  var res = { creados: 0, actualizados: 0, quitados: 0, errores: 0, pendientes: 0 };
+  conBloqueo_(function () {
+    PROPS_ = null;
+    var cal = calObtener_(c.nombre, true);
+    var d = cargarMod_(ctx, MODULOS.calendar_enlaces, 0);
+    var enlaces = {};
+    d.filas.forEach(function (e) { if (!e._del && e.anio === anio) enlaces[e.tipo + '|' + e.ref] = e; });
+    var deseados = calDeseados_(ctx, anio), ops = 0;
+    Object.keys(deseados).forEach(function (k) {
+      var x = deseados[k], e = enlaces[k], h = calHuellaDe_(x);
+      if (e && e.huella === h) return;
+      if (ops >= MAX_OPS_CALENDARIO) { res.pendientes++; return; }
+      ops++;
+      try {
+        var ev = e && e.cal_id ? cal.getEventById(e.cal_id) : null;
+        if (ev) { calActualizarEvento_(ev, x); res.actualizados++; }
+        else { ev = calCrearEvento_(cal, x, invitar ? calInvitados_(ctx, x.destino) : [], c.recordatorio); res.creados++; }
+        var campos = { tipo: x.tipo, ref: x.ref, anio: anio, cal_id: ev.getId(), huella: h };
+        if (e) {
+          var f = Object.assign({}, e, campos); f._upd_srv = ts_(ctx); reemplazarFila_(d, f);
+        } else {
+          var r = fusionar(null, { campos: campos }, ts_(ctx), ctx.usuario._id); r.fila._id = uid(); r.fila._creado = ahoraLocal_(ts_(ctx)); agregarFila_(d, r.fila);
+        }
+      } catch (err) { res.errores++; console.error('calendar: ' + (err && err.message)); }
+    });
+    Object.keys(enlaces).forEach(function (k) {
+      if (deseados[k]) return;
+      var e = enlaces[k];
+      if (ops >= MAX_OPS_CALENDARIO) { res.pendientes++; return; }
+      ops++;
+      try {
+        var ev = e.cal_id ? cal.getEventById(e.cal_id) : null;
+        if (ev) ev.deleteEvent();
+        var f = Object.assign({}, e); f._del = 1; f._upd_srv = ts_(ctx); reemplazarFila_(d, f);
+        res.quitados++;
+      } catch (err) { res.errores++; console.error('calendar: ' + (err && err.message)); }
+    });
+    volcar_(ctx);
+  });
+  bit_(ctx, 'calendar_publicar', 'eventos', String(anio), res);
+  return res;
+}
+
+function accionCalendarQuitar_(ctx, p) {
+  var c = calConfig_(ctx), anio = Number(p.anio), quitados = 0;
+  conBloqueo_(function () {
+    PROPS_ = null;
+    var cal = calObtener_(c.nombre, false);
+    var d = cargarMod_(ctx, MODULOS.calendar_enlaces, 0);
+    d.filas.forEach(function (e) {
+      if (e._del || e.anio !== anio) return;
+      try { var ev = cal && e.cal_id ? cal.getEventById(e.cal_id) : null; if (ev) ev.deleteEvent(); } catch (err) { console.error('calendar: ' + (err && err.message)); }
+      var f = Object.assign({}, e); f._del = 1; f._upd_srv = ts_(ctx); reemplazarFila_(d, f); quitados++;
+    });
+    volcar_(ctx);
+  });
+  bit_(ctx, 'calendar_quitar', 'eventos', String(anio), { quitados: quitados });
+  return { quitados: quitados };
+}
+
 // ===== servidor/90-api.gs =====
 // ---------- Entrada web ----------
 // POST con cuerpo de texto JSON (sin preflight CORS). El token viaja en el cuerpo, nunca en la URL.
@@ -2624,6 +2992,14 @@ var ACCIONES_ = {
   'bitacora.listar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionBitacoraListar_(ctx, p); } },
   'respaldo.listar': { roles: ['Director'], fn: function (ctx) { return accionRespaldoListar_(ctx); } },
   'respaldo.crear': { roles: ['Director'], fn: function (ctx) { return accionRespaldoCrear_(ctx); } },
+  'correo.cuota': { roles: ['Director', 'Contador'], fn: function (ctx) { return accionCorreoCuota_(ctx); } },
+  'archivos.subir': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionArchivosSubir_(ctx, p); } },
+  'archivos.obtener': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionArchivosObtener_(ctx, p); } },
+  'archivos.eliminar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionArchivosEliminar_(ctx, p); } },
+  'calendar.estado': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionCalendarEstado_(ctx, p); } },
+  'calendar.publicar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionCalendarPublicar_(ctx, p); } },
+  'calendar.quitar': { roles: ['Director'], fn: function (ctx, p) { return accionCalendarQuitar_(ctx, p); } },
+  'expedientes.enviar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionExpedientesEnviar_(ctx, p); } },
 };
 
 function accionPing_(ctx) {
@@ -2642,10 +3018,11 @@ function ejecutar_(texto) {
   var ctx = nuevoCtx_();
   var salida;
   try {
-    if (texto && texto.length > 1500000) throw Err_('DATOS', 'La solicitud es demasiado grande.');
+    if (texto && texto.length > 12000000) throw Err_('DATOS', 'La solicitud es demasiado grande.');
     var p = JSON.parse(texto || '{}');
     var def = ACCIONES_[p.accion];
     if (!def) throw Err_('DATOS', 'Acción desconocida.');
+    if (texto && texto.length > 1500000 && p.accion !== 'archivos.subir') throw Err_('DATOS', 'La solicitud es demasiado grande.');
     ctx.disp = String(p.disp || '').slice(0, 80);
     if (!def.publica) {
       ctx.usuario = usuarioDeToken_(ctx, p.token);

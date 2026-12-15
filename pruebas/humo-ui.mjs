@@ -3,6 +3,9 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { crearXlsx } from '../sitio/js/xlsx.js';
+import { libroPlantilla } from '../sitio/js/docentes-importar.js';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR || '/opt/node-tools/')('playwright');
 
 const PUERTO = 8799;
@@ -20,6 +23,12 @@ pag.on('pageerror', (e) => errores.push('pageerror: ' + e.message));
 pag.on('console', (m) => { if (m.type() === 'error') errores.push('console: ' + m.text()); });
 const url = `http://localhost:${PUERTO}/`;
 const paso = (t) => console.log('·', t);
+// El menú tiene secciones desplegables: se abre la de la opción si está cerrada.
+const ir = async (ruta) => {
+  const b = pag.locator(`#nav [data-ruta="${ruta}"]`);
+  if (!(await b.isVisible())) await b.locator('xpath=ancestor::div[contains(@class,"ngrp")]/button[contains(@class,"nsec")]').click();
+  await b.click();
+};
 
 try {
   await pag.goto(url);
@@ -47,7 +56,7 @@ try {
   assert.ok(await pag.evaluate(() => document.querySelector('#newBtn .nbadge').classList.contains('hidden')), 'la insignia desaparece al leer');
 
   paso('crear proveedor');
-  await pag.click('#nav [data-ruta="m/proveedores"]');
+  await ir('m/proveedores');
   await pag.click('[data-nuevo]');
   await pag.fill('#f_nombre', 'Librería Central');
   await pag.fill('#f_telefono', '2222-3333');
@@ -62,7 +71,7 @@ try {
   await pag.keyboard.press('Escape');
 
   paso('monto: texto → centavos y formato');
-  await pag.click('#nav [data-ruta="m/rubros"]');
+  await ir('m/rubros');
   await pag.click('[data-nuevo]');
   await pag.fill('#f_nombre', 'Matrícula'); await pag.selectOption('#f_tipo', 'Ingreso'); await pag.fill('#f_precio', '1,234.5');
   await pag.click('[data-guardar]');
@@ -74,7 +83,7 @@ try {
   await pag.keyboard.press('Escape');
 
   paso('trabajo sin conexión y sincronización al volver');
-  await pag.click('#nav [data-ruta="m/proveedores"]');
+  await ir('m/proveedores');
   await ctx.setOffline(true);
   await pag.click('[data-nuevo]'); await pag.fill('#f_nombre', 'Papelería Offline');
   await pag.click('[data-guardar]');
@@ -87,13 +96,13 @@ try {
   await pag.waitForFunction(() => /Sincronizado/.test(document.querySelector('#sync').textContent) && !/Pendiente/.test(document.querySelector('tbody').textContent), null, { timeout: 8000 });
 
   paso('personal: docente, permiso y llegada tardía');
-  await pag.click('#nav [data-ruta="docentes"]');
+  await ir('docentes');
   await pag.click('[data-nuevo]');
   await pag.fill('[data-c="nip"]', 'D-001'); await pag.fill('[data-c="nombre"]', 'Ana Prueba');
   await pag.click('.modal [data-si]');
   await pag.waitForFunction(() => /Ana Prueba/.test(document.querySelector('#view').textContent));
   await pag.screenshot({ path: '/tmp/humo-p1-docentes.png' });
-  await pag.click('#nav [data-ruta="permisos"]');
+  await ir('permisos');
   await pag.click('#plist .d');
   await pag.fill('[data-f="dias"]', '1');
   await pag.waitForSelector('.pr.good');
@@ -102,7 +111,7 @@ try {
   await pag.waitForFunction(() => /Motivos personales/.test(document.querySelector('#psaved').textContent));
   await pag.fill('[data-f="dias"]', '9'); await pag.fill('[data-f="id_permiso"]', 'x');
   assert.match(await pag.textContent('#prows'), /límite anual/, 'avisa al instante que excede el saldo');
-  await pag.click('#nav [data-ruta="asistencia"]');
+  await ir('asistencia');
   await pag.waitForSelector('#dgrid tbody tr[data-id]');
   await pag.evaluate(() => { const f = document.querySelector('[data-fecha]'); f.value = f.value.slice(0, 4) + '-03-02'; f.dispatchEvent(new Event('change', { bubbles: true })); });
   await pag.waitForSelector('#dgrid tbody tr[data-id]');
@@ -113,19 +122,19 @@ try {
   await pag.click('[data-tab="mes"]');
   await pag.waitForFunction(() => /Ana Prueba/.test(document.querySelector('#abody').textContent), null, { timeout: 5000 });
   await pag.screenshot({ path: '/tmp/humo-p3-asistencia.png' });
-  await pag.click('#nav [data-ruta="saldos"]');
+  await ir('saldos');
   await pag.waitForFunction(() => /Ana Prueba/.test(document.querySelector('#view').textContent));
-  await pag.click('#nav [data-ruta="inicio"]');
+  await ir('inicio');
   await pag.waitForSelector('.kpis');
   await pag.screenshot({ path: '/tmp/humo-p4-inicio.png' });
-  await pag.click('#nav [data-ruta="docentes"]');
+  await ir('docentes');
   await pag.click('[data-exp]');
   await pag.waitForFunction(() => /Expediente/.test(document.querySelector('#view').textContent));
   await pag.screenshot({ path: '/tmp/humo-p5-expediente.png' });
 
   paso('académico: materias, sección, plan, carga, horario automático, aulas y suplencias');
   const nuevoGenerico = async (ruta, campos) => {
-    await pag.click(`#nav [data-ruta="${ruta}"]`);
+    await ir(ruta);
     await pag.click('[data-nuevo]');
     for (const [k, v] of Object.entries(campos)) {
       const el = pag.locator('#f_' + k);
@@ -140,14 +149,14 @@ try {
   await nuevoGenerico('m/plan_estudios', { grado: '7.º', materia: 'Matemática', horas_semana: 3 });
   await nuevoGenerico('m/plan_estudios', { grado: '7.º', materia: 'Lenguaje', horas_semana: 2 });
   await pag.waitForFunction(() => /Sincronizado/.test(document.querySelector('#sync').textContent));
-  await pag.click('#nav [data-ruta="carga"]');
+  await ir('carga');
   await pag.waitForSelector('select[data-s]');
   const sels = pag.locator('select[data-s]');
   assert.equal(await sels.count(), 2, 'una celda por materia del plan');
   for (let i = 0; i < 2; i++) { await sels.nth(i).selectOption({ index: 1 }); await pag.waitForFunction((n) => document.querySelectorAll('select[data-s]')[n].value, i); }
   await pag.waitForFunction(() => document.querySelectorAll('select[data-s]').length === 2 && [...document.querySelectorAll('select[data-s]')].every((s) => s.value));
   await pag.screenshot({ path: '/tmp/humo-g2-carga.png' });
-  await pag.click('#nav [data-ruta="horario"]');
+  await ir('horario');
   await pag.waitForSelector('table.hgrid');
   await pag.click('[data-gen]');
   await pag.waitForFunction(() => /5 hora\(s\) colocada\(s\)/.test(document.querySelector('#gbody').textContent));
@@ -158,27 +167,27 @@ try {
   await pag.screenshot({ path: '/tmp/humo-g2-horario.png' });
   await pag.click('[data-tab="conf"]');
   assert.match(await pag.textContent('#view'), /No hay choques/);
-  await pag.click('#nav [data-ruta="aulas"]');
+  await ir('aulas');
   await pag.waitForSelector('[data-fecha]');
   await pag.click('[data-tab="aulas"]'); await pag.click('[data-aula-nueva]');
   await pag.fill('#f_nombre', 'Laboratorio'); await pag.click('.modal [data-guardar]');
   await pag.waitForFunction(() => /Laboratorio/.test(document.querySelector('#view').textContent));
   await pag.screenshot({ path: '/tmp/humo-g2-aulas.png' });
-  await pag.click('#nav [data-ruta="suplencias"]');
+  await ir('suplencias');
   await pag.waitForSelector('[data-fecha]');
-  await pag.click('#nav [data-ruta="comisiones"]');
+  await ir('comisiones');
   await pag.waitForFunction(() => /Cree el primero/.test(document.querySelector('#view').textContent));
   await pag.screenshot({ path: '/tmp/humo-g2-comisiones.png' });
 
   paso('agenda, estadísticas, calculadoras y reportes');
-  await pag.click('#nav [data-ruta="calendario"]');
+  await ir('calendario');
   await pag.waitForSelector('.calg');
   await pag.click('[data-nuevo]');
   await pag.fill('#f_titulo', 'Reunión de docentes'); await pag.fill('#f_fecha', new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2, '0') + '-15');
   await pag.click('.modal [data-guardar]');
   await pag.waitForFunction(() => /Reunión de docentes/.test(document.querySelector('.calg').textContent));
   await pag.screenshot({ path: '/tmp/humo-g3-calendario.png' });
-  await pag.click('#nav [data-ruta="entregas"]');
+  await ir('entregas');
   await pag.click('[data-nueva]');
   await pag.fill('#f_nombre', 'Planificación del período'); await pag.fill('#f_fecha_limite', new Date().getFullYear() + '-12-30');
   await pag.click('.modal [data-guardar]');
@@ -186,19 +195,19 @@ try {
   await pag.click('[data-todos]'); await pag.click('.modal [data-si]');
   await pag.waitForFunction(() => /1 a tiempo/.test(document.querySelector('#view').textContent));
   await pag.screenshot({ path: '/tmp/humo-g3-entregas.png' });
-  await pag.click('#nav [data-ruta="avisos"]');
+  await ir('avisos');
   await pag.click('[data-nuevo]');
   await pag.fill('#f_titulo', 'Suspensión de clases'); await pag.fill('#f_mensaje', 'Mañana no hay clases.');
   await pag.click('.modal [data-guardar]');
   await pag.waitForFunction(() => /Suspensión de clases/.test(document.querySelector('#view').textContent));
-  await pag.click('#nav [data-ruta="estadisticas"]');
+  await ir('estadisticas');
   await pag.waitForSelector('svg.gr');
   await pag.screenshot({ path: '/tmp/humo-g3-estadisticas.png' });
-  await pag.click('#nav [data-ruta="calculadoras"]');
+  await ir('calculadoras');
   await pag.click('[data-tab="general"]');
   await pag.fill('#g1', '(85 + 92 + 78) / 3'); await pag.press('#g1', 'Enter');
   await pag.waitForFunction(() => /85/.test(document.querySelector('#og').textContent));
-  await pag.click('#nav [data-ruta="reportes"]');
+  await ir('reportes');
   await pag.waitForSelector('.informe');
   await pag.click('[data-clave="saldos"]');
   await pag.waitForFunction(() => /Saldos de permisos/.test(document.querySelector('.informe').textContent));
@@ -207,18 +216,46 @@ try {
   const [dl2] = await Promise.all([pag.waitForEvent('download'), pag.click('[data-xlsx]')]);
   assert.match(dl2.suggestedFilename(), /\.xlsx$/);
   await pag.screenshot({ path: '/tmp/humo-g3-reportes.png' });
-  await pag.click('#nav [data-ruta="inicio"]');
+  await ir('inicio');
   await pag.waitForFunction(() => /Próximos 14 días/.test(document.querySelector('#view').textContent));
   await pag.waitForFunction(() => /Sincronizado/.test(document.querySelector('#sync').textContent));
 
+  paso('menú desplegable, turno, Ctrl+K, plantilla e importación de Excel');
+  await ir('docentes');
+  await pag.waitForSelector('#dtb');
+  await pag.locator('#nav .ngrp:has([data-ruta="docentes"]) .nsec').click();
+  assert.ok(!(await pag.locator('#nav [data-ruta="docentes"]').isVisible()), 'la sección se pliega');
+  await pag.locator('#nav .ngrp:has([data-ruta="docentes"]) .nsec').click();
+  await pag.click('#turnoSw [data-t="Vespertino"]');
+  await pag.waitForFunction(() => document.querySelector('[data-turno-f]').value === 'Vespertino');
+  await pag.click('#turnoSw [data-t=""]');
+  await pag.keyboard.press('Control+K');
+  await pag.keyboard.type('Docen');
+  await pag.waitForFunction(() => document.querySelector('#gres') && !document.querySelector('#gres').classList.contains('hidden'));
+  await pag.keyboard.press('Escape');
+  const [plan] = await Promise.all([pag.waitForEvent('download'), (async () => { await pag.click('[data-plantilla]'); await pag.click('[data-vacia]'); })()]);
+  assert.match(plan.suggestedFilename(), /^Plantilla_Docentes.*\.xlsx$/);
+  const fila = { nip: '0007001', dui: '', apellidos: 'Inventada Prueba', nombres: 'Lucia', turno: 'MATUTINO', fpM: 'SB', fpV: '', jM: 5, jV: '', nombramiento: 'Interino', vigencia: '', sustituye: '', cargo: 'Prueba', telefono: '', telefono2: '', correo: 'lucia@ejemplo.test', correo2: '', ingreso: '', estado: 'ACTIVO', notas: '' };
+  writeFileSync('/tmp/humo-importar.xlsx', crearXlsx(libroPlantilla({ escuela: 'Centro de prueba', filas: [fila], horarios: [], anio: 2026 })));
+  await pag.click('[data-importar]');
+  await pag.setInputFiles('[data-arch]', '/tmp/humo-importar.xlsx');
+  await pag.waitForFunction(() => /1 nuevo/.test(document.querySelector('.modal').textContent));
+  await pag.click('[data-si]');
+  await pag.waitForFunction(() => /1 docente\(s\) importado/.test(document.querySelector('.modal').textContent));
+  await pag.click('.modal [data-no]');
+  await pag.waitForFunction(() => /Inventada Prueba/.test(document.querySelector('#dtb').textContent));
+  const [xl] = await Promise.all([pag.waitForEvent('download'), pag.click('[data-exportar]')]);
+  assert.match(xl.suggestedFilename(), /\.xlsx$/);
+  await pag.screenshot({ path: '/tmp/humo-g4-docentes.png' });
+
   paso('crear usuario Consulta y entrar con él');
-  await pag.click('#nav [data-ruta="usuarios"]');
+  await ir('usuarios');
   await pag.click('[data-nuevo]');
   await pag.fill('#u_usuario', 'lectora'); await pag.fill('#u_nombre', 'Ana Lectora'); await pag.selectOption('#u_rol', 'Consulta'); await pag.fill('#u_clave', 'OtraClave#22');
   await pag.click('.modal [data-si]');
   await pag.waitForFunction(() => /lectora/.test(document.querySelector('#view').textContent));
   await pag.screenshot({ path: '/tmp/humo-3-usuarios.png' });
-  await pag.click('#nav [data-ruta="bitacora"]');
+  await ir('bitacora');
   await pag.waitForFunction(() => /usuario_crear/.test(document.querySelector('#view').textContent));
   await pag.click('#logoutBtn');
   await pag.waitForSelector('#lgForm');
@@ -226,7 +263,7 @@ try {
   await pag.click('#lgForm button');
   await pag.waitForSelector('#app:not(.hidden)');
   assert.ok(!/Usuarios y roles/.test(await pag.textContent('#nav')), 'Consulta no ve administración');
-  await pag.click('#nav [data-ruta="m/proveedores"]');
+  await ir('m/proveedores');
   await pag.waitForSelector('tbody tr[data-id]');
   assert.equal(await pag.locator('[data-nuevo]').count(), 0, 'Consulta no ve el botón Nuevo');
   assert.match(await pag.textContent('tbody'), /Papelería Offline/, 've los datos del servidor');

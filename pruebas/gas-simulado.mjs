@@ -68,7 +68,16 @@ class Carpeta {
   createFolder(n) { return new Carpeta(this.sim, n, this); }
   getFolders() { return iter([...this.sim.carpetas.values()].filter((c) => c.padre === this && !c.papelera)); }
   getFoldersByName(n) { return iter([...this.sim.carpetas.values()].filter((c) => c.padre === this && c.nombre === n && !c.papelera)); }
+  createFile(blob) {
+    const id = 'drive' + (++this.sim.n) + 'abcdefghij';
+    const f = { id, nombre: blob.getName(), mime: blob.getContentType(), bytes: blob.getBytes(), padre: this, papelera: false,
+      getId: () => id, getName: () => f.nombre, setTrashed(v) { f.papelera = v; },
+      getParents: () => iter([f.padre]), getBlob: () => blobDe(f.bytes, f.mime, f.nombre) };
+    this.sim.archivos.set(id, f);
+    return f;
+  }
 }
+const blobDe = (bytes, mime, nombre) => ({ getBytes: () => bytes, getName: () => nombre, getContentType: () => mime });
 function iter(arr) { let i = 0; return { hasNext: () => i < arr.length, next: () => arr[i++] }; }
 
 export function crearServidorSimulado() {
@@ -91,7 +100,7 @@ export function crearServidorSimulado() {
   const DriveApp = {
     createFolder(n) { return new Carpeta(sim, n, null); },
     getFolderById(id) { return sim.carpetas.get(id); },
-    getFileById(id) { return sim.archivos.get(id); },
+    getFileById(id) { const a = sim.archivos.get(id); if (!a) throw new Error('No se encontró el archivo ' + id); return a; },
   };
   const PropertiesService = {
     getScriptProperties: () => ({
@@ -113,6 +122,33 @@ export function crearServidorSimulado() {
     getUuid: () => crypto.randomUUID(),
     computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac('sha256', k).update(v).digest()),
     base64EncodeWebSafe: (b) => Buffer.from(b).toString('base64url'),
+    base64Decode: (t) => Array.from(Buffer.from(String(t), 'base64')).map((x) => (x > 127 ? x - 256 : x)),
+    base64Encode: (b) => Buffer.from(b.map((x) => (x < 0 ? x + 256 : x))).toString('base64'),
+    newBlob: (bytes, mime, nombre) => blobDe(bytes, mime, nombre),
+  };
+  sim.correos = []; sim.cuota = 100;
+  const MailApp = {
+    getRemainingDailyQuota: () => sim.cuota,
+    sendEmail(o) { if (sim.cuota < 1) throw new Error('cuota'); sim.cuota--; sim.correos.push(o); },
+  };
+  sim.calendarios = [];
+  const esFecha = (x) => !!x && typeof x.getTime === 'function';   // el código corre en otro contexto: instanceof no sirve
+  const crearEvento = (cal, titulo, ini, fin, todoDia, op = {}) => {
+    const ev = { id: 'ev' + (++sim.n) + '@google.com', titulo, ini, fin, todoDia, op, borrado: false, recordatorios: [],
+      getId: () => ev.id, setTitle(t) { ev.titulo = t; }, setLocation(l) { ev.op.location = l; }, setDescription(d) { ev.op.description = d; },
+      setTime(a, b) { ev.ini = a; ev.fin = b; ev.todoDia = false; }, setAllDayDates(a, b) { ev.ini = a; ev.fin = b; ev.todoDia = true; },
+      setAllDayDate(a) { ev.ini = a; ev.fin = null; ev.todoDia = true; }, deleteEvent() { ev.borrado = true; },
+      removeAllReminders() { ev.recordatorios = []; }, addPopupReminder(m) { ev.recordatorios.push(m); } };
+    cal.eventos.push(ev); return ev;
+  };
+  const CalendarApp = {
+    getCalendarsByName: (n) => sim.calendarios.filter((c) => c.nombre === n),
+    createCalendar(n) {
+      const cal = { nombre: n, eventos: [], isOwnedByMe: () => true,
+        createEvent: (t, a, b, op) => crearEvento(cal, t, a, b, false, op), createAllDayEvent: (t, a, b, c) => crearEvento(cal, t, a, esFecha(b) ? b : null, true, (esFecha(b) ? c : b) || {}),
+        getEventById: (id) => cal.eventos.find((e) => e.id === id && !e.borrado) || null };
+      sim.calendarios.push(cal); return cal;
+    },
   };
   const ScriptApp = {
     newTrigger: (fn) => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, create() { sim.triggers.push({ fn }); } }),
@@ -124,7 +160,7 @@ export function crearServidorSimulado() {
     createTextOutput: (s) => ({ contenido: s, setMimeType() { return this; } }),
   };
   const contexto = vm.createContext({
-    SpreadsheetApp, DriveApp, PropertiesService, CacheService, LockService, Utilities, ScriptApp, ContentService,
+    SpreadsheetApp, DriveApp, PropertiesService, CacheService, LockService, Utilities, ScriptApp, ContentService, MailApp, CalendarApp,
     Logger: { log: (m) => sim.logs.push(String(m)) }, console: { error() {}, log() {} },
   });
   const codigo = empaquetarServidor(RAIZ, 'prueba');
