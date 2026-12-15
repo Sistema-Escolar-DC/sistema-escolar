@@ -15,6 +15,8 @@ var ACCIONES_ = {
   'bitacora.listar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionBitacoraListar_(ctx, p); } },
   'respaldo.listar': { roles: ['Director'], fn: function (ctx) { return accionRespaldoListar_(ctx); } },
   'respaldo.crear': { roles: ['Director'], fn: function (ctx) { return accionRespaldoCrear_(ctx); } },
+  'correo.cuota': { roles: ['Director', 'Contador'], fn: function (ctx) { return accionCorreoCuota_(ctx); } },
+  'expedientes.enviar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionExpedientesEnviar_(ctx, p); } },
 };
 
 function accionPing_(ctx) {

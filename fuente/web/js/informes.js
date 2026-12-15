@@ -1,6 +1,6 @@
 // Constructores de informes: convierten los datos en un modelo neutro que luego se muestra, se imprime o se exporta.
 // Son funciones puras: reciben los datos ya cargados (D) y los parámetros, y devuelven el modelo (ver exportar.js).
-import { MESES_NOMBRE, DIAS_NOMBRE, fmtFecha, fechaLarga, formatoTiempo, formatoHM, minutosPermiso, jornadaDePlaza, plazasDe, saldosDocente, revisionExpediente, bloquesDelDia, TURNOS, PARTIDA_NOMBRE } from './compartido/reglas-personal.js';
+import { MESES_NOMBRE, DIAS_NOMBRE, fmtFecha, fechaLarga, formatoTiempo, formatoHM, minutosPermiso, jornadaDePlaza, plazasDe, saldosDocente, revisionExpediente, bloquesDelDia, textoHorario, TURNOS, PARTIDA_NOMBRE } from './compartido/reglas-personal.js';
 import { finDeMes, diaSemana } from './compartido/comun.js';
 import { horasAsignadas, secNombre } from './compartido/reglas-academico.js';
 
@@ -12,6 +12,7 @@ export const INFORMES = [
   { clave: 'saldos', titulo: 'Saldos de permisos', ayuda: 'Cuánto ha usado y cuánto le queda a cada docente de cada tipo.', params: ['turno'], datos: 'permisos' },
   { clave: 'nomina', titulo: 'Resumen mensual para planilla', ayuda: 'Permisos, llegadas tardías e inasistencias del mes por docente y partida.', params: ['mes', 'turno'], datos: 'permisos' },
   { clave: 'carga', titulo: 'Carga académica por docente', ayuda: 'Materias, secciones y horas semanales de cada docente.', params: ['turno'], datos: 'carga' },
+  { clave: 'nomina_docentes', titulo: 'Nómina de docentes', ayuda: 'Listado de docentes con NIP, turno, partida, jornada y nombramiento.', params: ['turno'], datos: 'docentes' },
   { clave: 'expedientes', titulo: 'Revisión de expedientes', ayuda: 'Qué datos y documentos le faltan a cada expediente.', params: [], datos: 'expedientes' },
 ];
 
@@ -124,6 +125,20 @@ export function construirInforme(clave, p, D, config) {
       m.bloques.push({ columnas: [{ t: 'Docente', ancho: 3 }, { t: 'Sección', ancho: 1.4 }, { t: 'Materia', ancho: 2.6 }, { t: 'Horas', ancho: 0.8, alin: 'd' }], filas, total: ['Total de horas', '', '', tot] });
       return m;
     }
+    case 'nomina_docentes': {
+      const verDui = (D.expedientes || []).length > 0;
+      const dui = new Map(vivos(D.expedientes).map((e) => [e.docente, e.dui || '']));
+      const docs = vivos(D.docentes).filter((d) => d.estado !== 'Inactivo' && delTurno(D, d._id, p.turno)).sort((a, b) => ord(a.nombre, b.nombre));
+      const m = cabecera(config, 'Nómina de docentes', `Al ${fmtFecha(hoy)}${sufTurno}`, 'h', { fecha, firmas: [firmaDirector(config)] });
+      const filas = docs.map((d, i) => {
+        const pl = plazasDe(D.plazas, d._id, true).filter((q) => !p.turno || q.turno === p.turno);
+        return [i + 1, d.nip, d.nombre, ...(verDui ? [dui.get(d._id) || ''] : []), pl.map((q) => q.turno).join(' y '), pl.map((q) => q.forma_pago).join('/'), pl.map((q) => formatoHM(jornadaDePlaza(q, D.cfg)) + ' h').join(' / '),
+          [d.nombramiento, d.vigencia ? 'hasta ' + fmtFecha(d.vigencia) : '', pl[0] ? textoHorario(pl[0], D.cfg) : ''].filter(Boolean).join(' · ')];
+      });
+      m.bloques.push({ columnas: [{ t: '#', ancho: 0.5 }, { t: 'NIP', ancho: 1.1 }, { t: 'Nombre', ancho: 3.4 }, ...(verDui ? [{ t: 'DUI', ancho: 1.3 }] : []), { t: 'Turno', ancho: 1.5 }, { t: 'F. P.', ancho: 0.7 }, { t: 'Jornada', ancho: 1 }, { t: 'Nombramiento y horario', ancho: 3 }], filas, total: ['', '', docs.length + ' docente(s)', ...(verDui ? [''] : []), '', '', '', ''] });
+      return m;
+    }
+    case 'expediente_docente': return informeExpedienteDocente(D, p.docente, config);
     case 'expedientes': {
       const m = cabecera(config, 'Revisión de expedientes', `Al ${fmtFecha(hoy)}`, 'h', { fecha, firmas: [firmaDirector(config)] });
       const filas = D.docentes.filter((d) => d.estado !== 'Inactivo').sort((a, b) => ord(a.nombre, b.nombre)).map((d) => {
@@ -138,3 +153,26 @@ export function construirInforme(clave, p, D, config) {
 }
 
 export const nombreArchivo = (m, ext) => (m.titulo + '-' + (m.subtitulo || '')).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70).toLowerCase() + '.' + ext;
+
+// Expediente de un docente para entregárselo (o enviárselo): sus datos de trabajo, saldos, permisos y llegadas tardías del año.
+// No incluye DUI, dirección ni otros datos personales.
+export function informeExpedienteDocente(D, docenteId, config) {
+  const d = vivos(D.docentes).find((x) => x._id === docenteId);
+  if (!d) throw new Error('El docente no existe.');
+  const hoy = D.hoy, J = D.cfg.jornadaMin, pls = plazasDe(D.plazas, d._id, true);
+  const m = cabecera(config, 'Expediente de permisos y asistencia', `${d.nombre} · Año ${D.anio}`, 'v', { fecha: fmtFecha(hoy), firmas: [firmaDirector(config)] });
+  m.bloques.push({ titulo: 'Datos de trabajo', columnas: [{ t: 'Dato', ancho: 1.6 }, { t: 'Detalle', ancho: 4 }], filas: [
+    ['NIP', d.nip], ['Turno', pls.map((q) => q.turno).join(' y ') || '—'], ['Partida', pls.map((q) => q.forma_pago + ' (' + (PARTIDA_NOMBRE[q.forma_pago] || '') + ')').join(' / ') || '—'],
+    ['Jornada', pls.map((q) => formatoHM(jornadaDePlaza(q, D.cfg)) + ' h = 1 día de permiso').join(' / ') || '—'], ['Nombramiento', d.nombramiento + (d.vigencia ? ' · vigente hasta ' + fmtFecha(d.vigencia) : '')]] });
+  const s = saldosDocente({ docenteId: d._id, anio: D.anio, permisos: D.permisos, tipos: D.tipos, plazas: D.plazas, cfg: D.cfg, turno: (pls[0] || {}).turno });
+  const Jd = s.jornada || J;
+  m.bloques.push({ titulo: 'Saldos de permisos', columnas: [{ t: 'Tipo', ancho: 3 }, { t: 'Límite anual', ancho: 1.2, alin: 'd' }, { t: 'Usado', ancho: 1.4, alin: 'd' }, { t: 'Saldo', ancho: 1.4, alin: 'd' }],
+    filas: D.tipos.filter((t) => t.estado !== 'Inactivo').map((t) => { const r = s.tipos[t._id]; return r.lim ? [t.nombre, t.limite_dias + ' d', formatoTiempo(r.usado, Jd, true), formatoTiempo(r.saldo, Jd, true)] : [t.nombre, 'sin límite', r.cuenta + ' registro(s)', '—']; }) });
+  const perm = vivos(D.permisos).filter((x) => x.docente === d._id).sort((a, b) => a.inicio.localeCompare(b.inicio));
+  m.bloques.push({ titulo: 'Permisos del año', columnas: [{ t: 'Tipo', ancho: 2.6 }, { t: 'Inicio', ancho: 1.2 }, { t: 'Fin', ancho: 1.2 }, { t: 'Duración', ancho: 1.4 }, { t: 'Observación', ancho: 2.6 }],
+    filas: perm.map((x) => { const pl = pls.find((q) => q.turno === x.turno); return [nombreTipo(D, x.tipo), fmtFecha(x.inicio), fmtFecha(x.fin), formatoTiempo(minutosPermiso(x, x.jornada_min || jornadaDePlaza(pl, D.cfg)), x.jornada_min || jornadaDePlaza(pl, D.cfg), true), x.obs || '']; }) });
+  const asis = vivos(D.asistencia).filter((a) => a.docente === d._id).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  m.bloques.push({ titulo: 'Llegadas tardías e inasistencias', columnas: [{ t: 'Fecha', ancho: 1.2 }, { t: 'Tipo', ancho: 1.8 }, { t: 'Hora', ancho: 0.8 }, { t: 'Min.', ancho: 0.8, alin: 'd' }, { t: 'Justificada', ancho: 1.1 }, { t: 'Observación', ancho: 2.6 }],
+    filas: asis.map((a) => [fmtFecha(a.fecha), a.tipo, a.hora || '', a.minutos || '', a.justificada ? 'Sí' : 'No', a.obs || '']) });
+  return m;
+}
