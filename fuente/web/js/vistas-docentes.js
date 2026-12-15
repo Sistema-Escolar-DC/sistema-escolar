@@ -10,6 +10,12 @@ import {
 import { cargarPersonal, docDe, etiquetaTurno, chipSaldo, franjaSaldos } from './personal-datos.js';
 import { validarTelefono, validarCorreo } from './contacto.js';
 import { abrirFormulario } from './motor.js';
+import { Sesion } from './sesion.js';
+import { dialogoPlantilla, dialogoImportar } from './docentes-excel.js';
+import { dialogoEnviarExpedientes, aBase64 } from './correo.js';
+import { construirInforme, nombreArchivo } from './informes.js';
+import { xlsxInforme } from './exportar.js';
+import { imprimirInforme } from './imprimir.js';
 
 defMenu('Personal', [
   { ruta: 'docentes', titulo: 'Docentes', icono: 'docentes', modulo: 'docentes' },
@@ -60,6 +66,9 @@ function leerHorario(raiz, t, cfg) {
 function formularioDocente(app, D, doc) {
   const nuevo = !doc;
   const d = doc || { estado: 'Activo', nombramiento: NOMBRAMIENTOS[0] };
+  const puedeDui = app.puede('expedientes', 'escribir');
+  const expActual = doc ? D.expedientes.find((e) => e.docente === doc._id && !e._del) : null;
+  const duiActual = expActual && expActual.dui ? expActual.dui : '';
   const plazaDe = (t) => D.plazas.find((p) => p.docente === d._id && p.turno === t && !p._del);
   const cfg = D.cfg;
   const turnosHtml = TURNOS.map((t) => {
@@ -83,6 +92,7 @@ function formularioDocente(app, D, doc) {
         <label class="f">Cubre a (si es interino)<input class="i" data-c="sustituye" value="${esc(d.sustituye || '')}" maxlength="120"></label></div>
       <div class="grid g3"><label class="f">Fecha de ingreso al centro<input class="i" type="date" data-c="ingreso" value="${esc(d.ingreso || '')}"></label>
         <label class="f" style="grid-column:span 2">Cargo, especialidad o grados<input class="i" data-c="cargo" value="${esc(d.cargo || '')}" maxlength="200"></label></div>
+      ${puedeDui ? `<div class="grid g2"><label class="f">DUI<input class="i" data-dui value="${esc(duiActual)}" maxlength="10" inputmode="numeric" placeholder="00000000-0" autocomplete="off"><span class="small" data-h="dui"></span></label></div>` : ''}
       <div class="grid g2">${campo('telefono', 'Teléfono principal', d.telefono, 'inputmode="numeric" maxlength="14" placeholder="7123-4567"')}${campo('telefono2', 'Teléfono 2', d.telefono2, 'inputmode="numeric" maxlength="14"')}</div>
       <div class="grid g2">${campo('correo', 'Correo principal', d.correo, 'type="email" autocomplete="off" placeholder="nombre@clases.edu.sv"')}${campo('correo2', 'Correo 2', d.correo2, 'type="email" autocomplete="off"')}</div>
       <label class="f">Notas<input class="i" data-c="notas" value="${esc(d.notas || '')}" maxlength="500"></label>
@@ -125,6 +135,8 @@ function formularioDocente(app, D, doc) {
   for (const k of ['telefono', 'telefono2']) $(`[data-c="${k}"]`, el).addEventListener('input', (e) => { const r = validarTelefono(e.target.value); if (r.ok && !r.vacio) e.target.value = r.val; revisar(); });
   for (const k of ['correo', 'correo2']) $(`[data-c="${k}"]`, el).addEventListener('blur', (e) => { e.target.value = e.target.value.trim().toLowerCase(); revisar(); });
   revisar();
+  const duiInp = $('[data-dui]', el);
+  if (duiInp) duiInp.addEventListener('input', () => { const d9 = duiInp.value.replace(/\D/g, '').slice(0, 9); duiInp.value = d9.length > 8 ? d9.slice(0, 8) + '-' + d9.slice(8) : d9; });
 
   $('[data-no]', el).onclick = m.cerrar;
   $('[data-si]', el).onclick = async () => {
@@ -140,6 +152,9 @@ function formularioDocente(app, D, doc) {
     const rev = revisar(); if (rev.errores.length) return fallo(rev.errores.join(' · '));
     const otro = D.docentes.find((x) => x._id !== d._id && normalizar(x.nip) === normalizar(datos.nip));
     if (otro) return fallo(`Ya existe un docente con el NIP ${datos.nip}: ${otro.nombre}. Si trabaja en los dos turnos, edítelo y marque ambos turnos.`);
+    const dui = duiInp ? duiInp.value.trim() : '';
+    if (dui && !/^\d{8}-\d$/.test(dui)) return fallo('El DUI debe tener el formato 00000000-0.');
+    if (dui && D.expedientes.some((e) => !e._del && e.dui === dui && e.docente !== d._id)) return fallo('Ese DUI ya está en el expediente de otro docente.');
     const marcados = TURNOS.filter((t) => $(`[data-on-t="${t}"]`, el).checked);
     if (!marcados.length) return fallo('Marque al menos un turno en que trabaja.');
     const plazasNuevas = {};
@@ -156,6 +171,7 @@ function formularioDocente(app, D, doc) {
       const id = r.id;
       for (const t of marcados) await app.datos.guardar('plazas', (plazaDe(t) || {})._id, { docente: id, turno: t, ...plazasNuevas[t] });
       for (const t of quitar) await app.datos.guardar('plazas', plazaDe(t)._id, { estado: 'Inactiva' });
+      if (puedeDui && dui !== duiActual && (dui || expActual)) await app.datos.guardar('expedientes', expActual && expActual._id, { docente: id, dui });
       m.cerrar(); toast(nuevo ? 'Docente agregado' : 'Datos actualizados', 'ok'); app.sync.pedir();
     } catch (e) { fallo(e.message); }
   };
@@ -164,44 +180,71 @@ function formularioDocente(app, D, doc) {
 // ---------------------------------------------------------------- lista de docentes
 defView('docentes', 'Docentes', (cont, app) => {
   let D = null, vivo = true;
-  const est = { q: '', estado: 'act', turno: '' };
+  const est = { q: Sesion.tomarBusqueda(), estado: 'act', turno: Sesion.turno(), orden: 'nombre', dir: 1 };
   const puedeEsc = app.puede('docentes', 'escribir'), puedeDel = app.puede('docentes', 'eliminar'), verExp = app.puede('expedientes', 'leer');
-  const verSaldo = app.puede('permisos', 'leer');
+  const verSaldo = app.puede('permisos', 'leer'), puedeCorreo = app.puede('expedientes', 'escribir');
+  const nCols = 9 + (verSaldo ? 1 : 0) + (verExp ? 1 : 0);
+
+  const filtrados = () => {
+    const q = normalizar(est.q);
+    const L = D.docentes.filter((d) => !d._del && (est.estado === 'all' || (est.estado === 'act' ? d.estado !== 'Inactivo' : d.estado === 'Inactivo'))
+      && (!est.turno || plazasDe(D.plazas, d._id, true).some((p) => p.turno === est.turno))
+      && (!q || normalizar(d.nombre + ' ' + d.nip + ' ' + (d.cargo || '')).includes(q)));
+    const k = est.orden === 'nip' ? (d) => String(d.nip) : (d) => String(d.nombre);
+    return L.sort((a, b) => est.dir * k(a).localeCompare(k(b), 'es', { numeric: true }));
+  };
+  const duiDe = (id) => { const e = D.expedientes.find((x) => x.docente === id && !x._del); return e && e.dui ? e.dui : ''; };
 
   const pintar = () => {
     if (!D) return;
-    const q = normalizar(est.q);
-    const L = D.docentes.filter((d) => (est.estado === 'all' || (est.estado === 'act' ? d.estado !== 'Inactivo' : d.estado === 'Inactivo'))
-      && (!est.turno || plazasDe(D.plazas, d._id, true).some((p) => p.turno === est.turno))
-      && (!q || normalizar(d.nombre + ' ' + d.nip + ' ' + (d.cargo || '')).includes(q)));
+    const L = filtrados();
+    $$('[data-ord]', cont).forEach((th) => { th.classList.toggle('asc', th.dataset.ord === est.orden && est.dir === 1); th.classList.toggle('desc', th.dataset.ord === est.orden && est.dir === -1); });
     $('#dtb', cont).innerHTML = L.length ? L.map((d, i) => {
       const pl = plazasDe(D.plazas, d._id, true);
+      const porPlaza = (f) => pl.map((p) => `<div class="nowrap">${f(p)}</div>`).join('') || '<span class="muted">—</span>';
       return `<tr data-id="${d._id}" class="${d.estado === 'Inactivo' ? 'off' : ''}"><td class="muted">${i + 1}</td><td class="nowrap">${esc(d.nip)}</td>
         <td><div class="b">${esc(d.nombre)}${d._pend ? ' <span class="tag pend">Pendiente</span>' : ''}</div><div class="small muted">${esc(d.cargo || '')}</div></td>
-        <td>${pl.map((p) => `<div class="nowrap">${etiquetaTurno(p.turno)} <span class="small muted">${esc(p.forma_pago)} · ${minAHoras(jornadaDePlaza(p, D.cfg))} h</span></div>`).join('') || '<span class="muted">Sin plaza</span>'}</td>
+        ${verExp ? `<td class="nowrap small">${esc(duiDe(d._id)) || '<span class="muted">—</span>'}</td>` : ''}
+        <td>${pl.length ? porPlaza((p) => etiquetaTurno(p.turno)) : '<span class="muted">Sin plaza</span>'}</td>
+        <td class="small">${porPlaza((p) => esc(p.forma_pago))}</td>
+        <td class="small nowrap">${porPlaza((p) => minAHoras(jornadaDePlaza(p, D.cfg)) + ' h')}</td>
         <td class="small">${esc(d.nombramiento)}${d.vigencia ? `<div class="muted">hasta ${formatoFecha(d.vigencia)}</div>` : ''}${pl[0] ? `<div class="muted">${esc(textoHorario(pl[0], D.cfg))}</div>` : ''}</td>
         ${verSaldo ? `<td>${d.estado === 'Inactivo' ? '' : chipSaldo(D, d._id)}</td>` : ''}
         <td><span class="tag ${d.estado === 'Inactivo' ? 'off' : 'ok'}">${d.estado === 'Inactivo' ? 'Deshabilitado' : 'Activo'}</span></td>
         <td class="acts">${verExp ? `<button class="ib" data-exp title="Expediente" aria-label="Expediente">${icono('libro')}</button>` : ''}${puedeEsc ? `<button class="ib" data-edit title="Editar" aria-label="Editar">${icono('editar')}</button><button class="ib" data-estado title="${d.estado === 'Inactivo' ? 'Reactivar' : 'Deshabilitar'}" aria-label="Cambiar estado">${icono('reloj')}</button>` : ''}${puedeDel ? `<button class="ib del" data-del title="Eliminar" aria-label="Eliminar">${icono('borrar')}</button>` : ''}</td></tr>`;
-    }).join('') : `<tr><td colspan="9" class="empty">${D.docentes.length ? 'Nada coincide con la búsqueda.' : 'Aún no hay docentes. Use “Nuevo docente”.'}</td></tr>`;
+    }).join('') : `<tr><td colspan="${nCols}" class="empty">${D.docentes.length ? 'Nada coincide con la búsqueda.' : 'Aún no hay docentes. Use “Nuevo docente” o “Importar Excel”.'}</td></tr>`;
     $('#dn', cont).textContent = `${L.length} de ${D.docentes.length}`;
   };
   const cargar = async () => { D = await cargarPersonal(app); if (vivo) pintar(); };
 
+  const modeloNomina = () => construirInforme('nomina_docentes', { turno: est.turno }, D, app.perfil().config);
+
   cont.innerHTML = `<div class="sectionHead"><div><h2 style="margin:0;font-size:18px">Docentes</h2><p>Cada docente tiene una plaza por turno (partida, jornada y horario). Al deshabilitarlo conserva su historial.</p></div>
-    ${puedeEsc ? `<button class="btn primary" data-nuevo>${icono('mas')} Nuevo docente</button>` : ''}</div>
+    <div class="row" style="flex-wrap:wrap;justify-content:flex-end">
+      ${puedeEsc ? `<button class="btn primary" data-nuevo>${icono('mas')} Nuevo docente</button><button class="btn" data-plantilla>Plantilla Excel</button><button class="btn" data-importar>Importar Excel</button>` : ''}
+      ${puedeCorreo ? '<button class="btn" data-correo>Enviar expedientes</button>' : ''}
+      <button class="btn" data-exportar>Exportar</button><button class="btn" data-imprimir>Imprimir nómina</button></div></div>
     <div class="toolbar"><div class="search"><input class="i" type="search" placeholder="Buscar por nombre, NIP o cargo…" aria-label="Buscar" data-q></div>
       <select class="i" data-estado-f aria-label="Estado"><option value="act">Activos</option><option value="ina">Deshabilitados</option><option value="all">Todos</option></select>
       <select class="i" data-turno-f aria-label="Turno"><option value="">Ambos turnos</option>${TURNOS.map((t) => `<option>${t}</option>`).join('')}</select>
       <span class="small muted" id="dn"></span></div>
-    <div class="tw"><table class="t"><thead><tr><th>#</th><th>NIP</th><th>Nombre</th><th>Plazas</th><th>Nombramiento y horario</th>${verSaldo ? '<th title="Saldo de permisos personales">Saldo</th>' : ''}<th>Estado</th><th></th></tr></thead><tbody id="dtb"></tbody></table></div>`;
+    <div class="tw"><table class="t"><thead><tr><th>#</th><th class="sort" data-ord="nip">NIP</th><th class="sort" data-ord="nombre">Nombre</th>${verExp ? '<th>DUI</th>' : ''}<th>Turno</th><th title="Forma de pago (partida)">F.P.</th><th title="Horas que equivalen a un día de permiso">Jornada</th><th>Nombramiento y horario</th>${verSaldo ? '<th title="Saldo de permisos personales">Saldo</th>' : ''}<th>Estado</th><th></th></tr></thead><tbody id="dtb"></tbody></table></div>`;
+  $('[data-q]', cont).value = est.q;
+  $('[data-turno-f]', cont).value = est.turno || '';
   $('[data-q]', cont).addEventListener('input', debounce((e) => { est.q = e.target.value; pintar(); }, 150));
   $('[data-estado-f]', cont).onchange = (e) => { est.estado = e.target.value; pintar(); };
   $('[data-turno-f]', cont).onchange = (e) => { est.turno = e.target.value; pintar(); };
   cont.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-nuevo],[data-edit],[data-exp],[data-estado],[data-del]'); if (!t || !D) return;
+    const th = e.target.closest('[data-ord]');
+    if (th) { est.dir = est.orden === th.dataset.ord ? -est.dir : 1; est.orden = th.dataset.ord; return pintar(); }
+    const t = e.target.closest('[data-nuevo],[data-edit],[data-exp],[data-estado],[data-del],[data-plantilla],[data-importar],[data-correo],[data-exportar],[data-imprimir]'); if (!t || !D) return;
     const id = t.closest('tr') && t.closest('tr').dataset.id, d = id && docDe(D, id);
     if (t.hasAttribute('data-nuevo')) formularioDocente(app, D, null);
+    else if (t.hasAttribute('data-plantilla')) dialogoPlantilla(app, D);
+    else if (t.hasAttribute('data-importar')) dialogoImportar(app, D);
+    else if (t.hasAttribute('data-correo')) dialogoEnviarExpedientes(app, D);
+    else if (t.hasAttribute('data-exportar')) { try { const m = modeloNomina(); descargar(nombreArchivo(m, 'xlsx'), xlsxInforme(m), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); } catch (err) { toast(err.message, 'err'); } }
+    else if (t.hasAttribute('data-imprimir')) { try { imprimirInforme(modeloNomina()); } catch (err) { toast(err.message, 'err'); } }
     else if (t.hasAttribute('data-edit')) formularioDocente(app, D, d);
     else if (t.hasAttribute('data-exp')) location.hash = '#/expediente/' + id;
     else if (t.hasAttribute('data-estado')) {
@@ -230,12 +273,12 @@ defView('docentes', 'Docentes', (cont, app) => {
 // ---------------------------------------------------------------- saldos de permisos
 defView('saldos', 'Saldos de permisos', (cont, app) => {
   let D = null, vivo = true;
-  const est = { q: '', bajo: false, hasta: '', orden: 'nombre' };
+  const est = { q: '', bajo: false, hasta: '', orden: 'nombre', turno: Sesion.turno() };
   const pintar = () => {
     if (!D) return;
     const y = D.anio, hasta = est.hasta || y + '-12-31', q = normalizar(est.q);
     const T = D.tipos.filter((t) => t.limite_dias > 0 && t.estado !== 'Inactivo');
-    let L = D.docentes.filter((d) => d.estado !== 'Inactivo' && (!q || normalizar(d.nombre + ' ' + d.nip).includes(q))).map((d) => {
+    let L = D.docentes.filter((d) => d.estado !== 'Inactivo' && (!est.turno || plazasDe(D.plazas, d._id, true).some((p) => p.turno === est.turno)) && (!q || normalizar(d.nombre + ' ' + d.nip).includes(q))).map((d) => {
       const turno = (plazasDe(D.plazas, d._id, true)[0] || {}).turno;
       return { d, s: saldosDocente({ docenteId: d._id, anio: y, permisos: D.permisos, tipos: D.tipos, plazas: D.plazas, cfg: D.cfg, turno, hasta }) };
     });
@@ -276,6 +319,7 @@ const FORM_ITEM = {
 
 function formularioItem(app, docenteId, tipo, item, alGuardar) {
   const f = FORM_ITEM[tipo];
+  const puedeArchivo = tipo !== 'Historial' && app.puede('expedientes', 'escribir');
   const m = modal({
     titulo: (item ? 'Editar ' : 'Agregar ') + f.et.toLowerCase(),
     cuerpo: `<div class="fgrid">
@@ -285,7 +329,11 @@ function formularioItem(app, docenteId, tipo, item, alGuardar) {
       ${f.nivel ? `<label class="f">Nivel<select class="i" data-c="nivel"><option value=""></option>${EXP_NIVELES.map((n) => `<option ${n === (item && item.nivel) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
       <label class="f">Fecha<input class="i" type="date" data-c="fecha" value="${esc(item ? item.fecha : '')}"></label>
       ${f.vence ? `<label class="f">${tipo === 'Historial' ? 'Termina' : 'Vence'}<input class="i" type="date" data-c="vence" value="${esc(item ? item.vence : '')}"></label>` : ''}
-      <label class="f full">Enlace al archivo escaneado (https, p. ej. de Google Drive)<input class="i" type="url" data-c="enlace" value="${esc(item ? item.enlace : '')}" placeholder="https://" maxlength="500"></label>
+      ${puedeArchivo ? `<div class="f full"><span>Archivo escaneado (PDF, JPG o PNG, hasta 8 MB)</span>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${item && item.archivo_id ? `<span class="tag ok" data-actual>${esc(item.archivo_nombre || 'archivo')}</span><label class="small row"><input type="checkbox" data-quitar-arch> Quitar el archivo guardado</label>` : ''}
+        <input class="i" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-arch style="max-width:320px"></div>
+        <span class="small muted">Se guarda en la carpeta privada del sistema en Drive. Requiere conexión.</span></div>` : ''}
+      <label class="f full">Enlace al archivo escaneado (https, opcional)<input class="i" type="url" data-c="enlace" value="${esc(item ? item.enlace : '')}" placeholder="https://" maxlength="500"></label>
       <label class="f chk"><input type="checkbox" data-c="sin_archivo" ${item && item.sin_archivo ? 'checked' : ''}> Existe solo en papel (sin archivo digital)</label>
       <label class="f full">Observaciones<input class="i" data-c="obs" value="${esc(item ? item.obs : '')}" maxlength="500"></label></div>
       <div class="alert warn hidden" data-msg style="margin-top:12px"></div>`,
@@ -299,8 +347,27 @@ function formularioItem(app, docenteId, tipo, item, alGuardar) {
     const msg = $('[data-msg]', m.el);
     if (v.errores.length) { msg.textContent = v.errores.map((e) => e.mensaje).join(' · '); msg.classList.remove('hidden'); return; }
     if (datos.fecha && datos.vence && datos.vence < datos.fecha) { msg.textContent = 'La fecha final es anterior a la inicial.'; msg.classList.remove('hidden'); return; }
-    try { await app.datos.guardar('expediente_items', item && item._id, datos); m.cerrar(); toast('Guardado', 'ok'); app.sync.pedir(); if (alGuardar) alGuardar(); }
-    catch (e) { msg.textContent = e.message; msg.classList.remove('hidden'); }
+    const inp = $('[data-arch]', m.el), btn = $('[data-si]', m.el);
+    let subido = null;
+    try {
+      if (inp && inp.files[0]) {
+        const a = inp.files[0];
+        if (a.size > 8 * 1024 * 1024) throw new Error('El archivo supera los 8 MB.');
+        if (!navigator.onLine) throw new Error('Subir un archivo requiere conexión con el servidor.');
+        btn.disabled = true; btn.textContent = 'Subiendo…';
+        const r = await app.api('archivos.subir', { docente: docenteId, nombre: a.name, datos: aBase64(new Uint8Array(await a.arrayBuffer())) });
+        subido = r;
+        Object.assign(datos, { archivo_id: r.id, archivo_nombre: r.nombre, archivo_tam: r.tam, sin_archivo: false });
+      } else if (item && item.archivo_id) {
+        const quitar = $('[data-quitar-arch]', m.el) && $('[data-quitar-arch]', m.el).checked;
+        Object.assign(datos, quitar ? { archivo_id: '', archivo_nombre: '', archivo_tam: 0 } : { archivo_id: item.archivo_id, archivo_nombre: item.archivo_nombre, archivo_tam: item.archivo_tam });
+      }
+      await app.datos.guardar('expediente_items', item && item._id, datos); m.cerrar(); toast('Guardado', 'ok'); app.sync.pedir(); if (alGuardar) alGuardar();
+    } catch (e) {
+      if (subido) app.api('archivos.eliminar', { id: subido.id }).catch(() => {});
+      btn.disabled = false; btn.textContent = 'Guardar';
+      msg.textContent = e.message; msg.classList.remove('hidden');
+    }
   };
 }
 
@@ -316,7 +383,7 @@ defView('expediente', 'Expediente del docente', (cont, app, partes) => {
       <div class="tw" style="margin-top:10px"><table class="t"><thead><tr>${cols.map((c) => `<th>${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>${L.length ? L.map((i) => `<tr data-item="${i._id}">${cols.map((c) => `<td>${c[1](i, venceTag)}</td>`).join('')}
         <td class="acts">${puedeEsc ? `<button class="ib" data-edit-item title="Editar" aria-label="Editar">${icono('editar')}</button><button class="ib del" data-del-item title="Eliminar" aria-label="Eliminar">${icono('borrar')}</button>` : ''}</td></tr>`).join('') : `<tr><td colspan="${cols.length + 1}" class="empty">Sin registros.</td></tr>`}</tbody></table></div>`;
   };
-  const archivo = (i) => (i.enlace && /^https:\/\//i.test(i.enlace) ? `<a href="${esc(i.enlace)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a>` : i.sin_archivo ? '<span class="muted">Solo en papel</span>' : '<span class="muted">Sin archivo</span>');
+  const archivo = (i) => i.archivo_id ? `<button class="btn sm" data-abrir-arch="${esc(i.archivo_id)}" data-nombre="${esc(i.archivo_nombre || 'archivo')}">Descargar</button>` : (i.enlace && /^https:\/\//i.test(i.enlace) ? `<a href="${esc(i.enlace)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a>` : i.sin_archivo ? '<span class="muted">Solo en papel</span>' : '<span class="muted">Sin archivo</span>');
 
   const cuerpo = (d) => {
     const ex = D.expedientes.find((e) => e.docente === d._id) || null;
@@ -376,7 +443,17 @@ defView('expediente', 'Expediente del docente', (cont, app, partes) => {
   const cargar = async () => { D = await cargarPersonal(app); pintar(); };
 
   cont.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-tab],[data-add],[data-edit-item],[data-del-item],[data-edit-exp],tr.click'); if (!t || !D) return;
+    const t = e.target.closest('[data-tab],[data-add],[data-edit-item],[data-del-item],[data-edit-exp],[data-abrir-arch],tr.click'); if (!t || !D) return;
+    if (t.hasAttribute('data-abrir-arch')) {
+      if (!navigator.onLine) return toast('Abrir archivos requiere conexión con el servidor.', 'err');
+      t.disabled = true;
+      try {
+        const r = await app.api('archivos.obtener', { id: t.dataset.abrirArch });
+        const bin = atob(r.datos), b = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
+        descargar(t.dataset.nombre || r.nombre, b, r.mime);
+      } catch (err) { toast(err.message, 'err'); }
+      t.disabled = false; return;
+    }
     if (t.matches('tr.click')) { location.hash = '#/expediente/' + t.dataset.id; return; }
     const d = docDe(D, docId);
     if (t.dataset.tab) { tab = t.dataset.tab; pintar(); }

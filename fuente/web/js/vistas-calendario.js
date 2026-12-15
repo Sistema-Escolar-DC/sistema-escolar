@@ -7,6 +7,7 @@ import { MESES_NOMBRE, DIAS_NOMBRE } from './compartido/reglas-personal.js';
 import { itemsDelMes, crearIcs, reglasEvento } from './compartido/reglas-agenda.js';
 import { cargarPersonal } from './personal-datos.js';
 import { abrirFormulario } from './motor.js';
+import { dialogoGoogleCalendar, puedeGoogleCalendar } from './calendar-google.js';
 
 defMenu('Agenda', [
   { ruta: 'calendario', titulo: 'Calendario', icono: 'calendario', modulo: 'eventos', orden: 10 },
@@ -52,7 +53,7 @@ defView('calendario', 'Calendario', (cont, app) => {
     cont.innerHTML = `<div class="toolbar"><button class="btn sm" data-m="-1" aria-label="Mes anterior" ${mes <= 1 ? 'disabled' : ''}>‹</button><h2 style="margin:0;font-size:18px;min-width:150px;text-align:center">${MESES_NOMBRE[mes - 1]} ${y}</h2><button class="btn sm" data-m="1" aria-label="Mes siguiente" ${mes >= 12 ? 'disabled' : ''}>›</button>
         <button class="btn sm ghost" data-hoy>Hoy</button><span class="grow"></span>
         ${Object.keys(NOMBRE).map((t) => `<label class="small row" style="gap:4px"><input type="checkbox" data-tipo="${t}" ${ocultos.has(t) ? '' : 'checked'}>${NOMBRE[t]}</label>`).join('')}
-        <button class="btn" data-ics title="Para Google Calendar, Outlook o el teléfono">${icono('calendario')} Exportar .ics</button>${puedeEsc ? `<button class="btn primary" data-nuevo>${icono('mas')} Evento</button>` : ''}</div>
+        <button class="btn" data-ics title="Para Google Calendar, Outlook o el teléfono">${icono('calendario')} Exportar .ics</button>${puedeGoogleCalendar(app) ? '<button class="btn" data-gcal title="Publicar eventos y entregas en Google Calendar">Google Calendar</button>' : ''}${puedeEsc ? `<button class="btn primary" data-nuevo>${icono('mas')} Evento</button>` : ''}</div>
       <div class="grid" style="grid-template-columns:minmax(0,1fr) 300px;align-items:start"><div class="calg">
         ${[1, 2, 3, 4, 5, 6, 0].map((d) => `<div class="calh">${DIAS_NOMBRE[d].slice(0, 3)}</div>`).join('')}
         ${celdas.map((f) => { if (!f) return '<div class="calc vacia"></div>'; const L = vis(f), w = diaSemana(f);
@@ -63,10 +64,11 @@ defView('calendario', 'Calendario', (cont, app) => {
   };
 
   cont.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-m],[data-hoy],[data-ics],[data-nuevo],[data-nuevo-dia],[data-edit],[data-del],.calc[data-f]'); if (!t || !D) return;
+    const t = e.target.closest('[data-m],[data-hoy],[data-ics],[data-gcal],[data-nuevo],[data-nuevo-dia],[data-edit],[data-del],.calc[data-f]'); if (!t || !D) return;
     if (t.dataset.m) { mes += Number(t.dataset.m); sel = ''; pintar(); }
     else if (t.hasAttribute('data-hoy')) { const h = hoy(); if (h.startsWith(String(D.anio))) { mes = Number(h.slice(5, 7)); sel = h; } pintar(); }
     else if (t.hasAttribute('data-ics')) { descargar(`agenda-${D.anio}.ics`, crearIcs({ nombre: 'Agenda escolar ' + D.anio, eventos: D.eventos, feriados: D.feriados, entregas: D.entregas }), 'text/calendar;charset=utf-8'); }
+    else if (t.hasAttribute('data-gcal')) dialogoGoogleCalendar(app);
     else if (t.hasAttribute('data-nuevo')) abrirFormulario(app, MODULOS.eventos, null);
     else if (t.hasAttribute('data-nuevo-dia')) abrirFormulario(app, MODULOS.eventos, null, { inicial: { fecha: sel } });
     else if (t.hasAttribute('data-edit')) abrirFormulario(app, MODULOS.eventos, D.eventos.find((x) => x._id === t.closest('[data-ev]').dataset.ev));

@@ -88,3 +88,14 @@ La aplicación web se actualiza sola al juntar cambios en `main`; si hay versió
 - **Olvidó la contraseña de un usuario**: el Director la cambia en *Usuarios y roles*.
 - **Olvidó la contraseña del Director**: en Apps Script → Configuración del proyecto → **Propiedades de la secuencia de comandos** agregue `RESET_USUARIO` (el usuario) y `RESET_CLAVE` (la contraseña nueva, mínimo 8 caracteres); luego ejecute la función `restablecerClave`. Las propiedades se borran solas.
 - **No edite a mano** las hojas de cálculo (en especial `usuarios` y `bitacora`): el sistema depende de su formato. Para consultar datos use la aplicación o descargue un respaldo.
+
+## Permisos nuevos (versión 0.3.0): correo y Google Calendar
+
+El servidor ahora puede enviar correos (expedientes a docentes) y publicar en Google Calendar. Son permisos nuevos de la cuenta dueña del proyecto, y Google no los aplica solo:
+
+1. Abra el proyecto en Apps Script con la cuenta dueña.
+2. Elija cualquier función (por ejemplo `respaldoDiario`) y pulse **Ejecutar**.
+3. Google pedirá permisos: **Revisar permisos → Permitir** (si aparece "no verificada": Configuración avanzada → Ir a… → Permitir).
+4. Si usa el despliegue automático, repita el paso 1 de la sección «Cómo funciona de ahí en adelante» solo si Google lo pide; la autorización de los pasos 2 y 3 se hace una vez.
+
+Mientras no se autoricen, el resto del sistema sigue funcionando; solo fallarán «Enviar expedientes» y «Google Calendar». Los correos salen de la cuenta dueña y Google limita los envíos diarios (el sistema muestra cuántos quedan).

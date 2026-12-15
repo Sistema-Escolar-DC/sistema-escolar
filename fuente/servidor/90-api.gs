@@ -16,6 +16,14 @@ var ACCIONES_ = {
   'bitacora.listar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionBitacoraListar_(ctx, p); } },
   'respaldo.listar': { roles: ['Director'], fn: function (ctx) { return accionRespaldoListar_(ctx); } },
   'respaldo.crear': { roles: ['Director'], fn: function (ctx) { return accionRespaldoCrear_(ctx); } },
+  'correo.cuota': { roles: ['Director', 'Contador'], fn: function (ctx) { return accionCorreoCuota_(ctx); } },
+  'archivos.subir': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionArchivosSubir_(ctx, p); } },
+  'archivos.obtener': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionArchivosObtener_(ctx, p); } },
+  'archivos.eliminar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionArchivosEliminar_(ctx, p); } },
+  'calendar.estado': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionCalendarEstado_(ctx, p); } },
+  'calendar.publicar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionCalendarPublicar_(ctx, p); } },
+  'calendar.quitar': { roles: ['Director'], fn: function (ctx, p) { return accionCalendarQuitar_(ctx, p); } },
+  'expedientes.enviar': { roles: ['Director', 'Contador'], fn: function (ctx, p) { return accionExpedientesEnviar_(ctx, p); } },
 };
 
 function accionPing_(ctx) {
@@ -35,10 +43,11 @@ function ejecutar_(texto) {
   var ctx = nuevoCtx_();
   var salida;
   try {
-    if (texto && texto.length > 1500000) throw Err_('DATOS', 'La solicitud es demasiado grande.');
+    if (texto && texto.length > 12000000) throw Err_('DATOS', 'La solicitud es demasiado grande.');
     var p = JSON.parse(texto || '{}');
     var def = ACCIONES_[p.accion];
     if (!def) throw Err_('DATOS', 'Acción desconocida.');
+    if (texto && texto.length > 1500000 && p.accion !== 'archivos.subir') throw Err_('DATOS', 'La solicitud es demasiado grande.');
     ctx.disp = String(p.disp || '').slice(0, 80);
     if (!def.publica) {
       ctx.usuario = usuarioDeToken_(ctx, p.token);

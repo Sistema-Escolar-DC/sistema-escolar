@@ -464,6 +464,11 @@ export const CONFIG_GRUPOS = [
       { id: 'fiscal', titulo: 'Año fiscal', campos: [
         cfCampo('fiscal_mes_inicio', 'Mes en que inicia el año fiscal', 'lista', 'Enero', { op: MESES, ayuda: 'Cambiarlo con años ya creados puede confundir el “año de trabajo”: hágalo antes de empezar a usar el sistema.' }),
       ] },
+      { id: 'calendar', titulo: 'Google Calendar', ayuda: 'Publica en un calendario de Google los eventos y las fechas límite de entregas. Se usa desde Agenda → Calendario → Google Calendar.', campos: [
+        cfSiNo('cal_activo', 'Publicar eventos y entregas en Google Calendar', false, 'El calendario se crea en la cuenta de Google que publicó el sistema.'),
+        cfCampo('cal_nombre', 'Nombre del calendario en Google', 'texto', 'Calendario escolar', { max: 100 }),
+        cfCampo('cal_recordatorio_min', 'Recordatorio antes del evento, en minutos (0 = sin recordatorio)', 'numero', 30, { min: 0, max: 10080 }),
+      ] },
       { id: 'avisos', titulo: 'Avisos por correo', campos: [
         cfSiNo('avisos_activo', 'Enviar avisos por correo', false, 'Los correos salen desde la cuenta de Google que publicó el sistema.'),
         cfCampo('avisos_destinatarios', 'Destinatarios', 'etiquetas', [], { max: 10, maxLen: 120, correo: true }),

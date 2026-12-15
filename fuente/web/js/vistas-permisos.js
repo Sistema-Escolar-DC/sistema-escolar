@@ -8,6 +8,7 @@ import {
 } from './compartido/reglas-personal.js';
 import { cargarPersonal, docDe, etiquetaTurno, chipSaldo, franjaSaldos, docentesDelTurno } from './personal-datos.js';
 import { abrirFormulario } from './motor.js';
+import { Sesion } from './sesion.js';
 
 const vacioNum = (v) => (v === '' || v === null || v === undefined ? 0 : Number(v));
 
@@ -74,7 +75,8 @@ defView('permisos', 'Registrar permisos', (cont, app) => {
   const pintarLista = () => {
     const lista = $('#plist', cont); if (!lista) return;
     const qq = normalizar(q);
-    const L = D.docentes.filter((d) => d.estado !== 'Inactivo' && plazasDe(D.plazas, d._id, true).length && (!qq || normalizar(d.nombre + ' ' + d.nip).includes(qq)));
+    const tg = Sesion.turno();
+    const L = D.docentes.filter((d) => d.estado !== 'Inactivo' && plazasDe(D.plazas, d._id, true).length && (!tg || plazasDe(D.plazas, d._id, true).some((p) => p.turno === tg)) && (!qq || normalizar(d.nombre + ' ' + d.nip).includes(qq)));
     lista.innerHTML = L.map((d) => {
       const n = D.permisos.filter((p) => p.docente === d._id).length;
       return `<div class="d ${d._id === docId ? 'on' : ''}" data-id="${d._id}"><div><div class="n">${esc(d.nombre)}</div><div class="s">NIP ${esc(d.nip)} · ${n} permiso(s) · ${plazasDe(D.plazas, d._id, true).map((p) => p.turno[0]).join('/')}</div></div>${chipSaldo(D, d._id)}</div>`;

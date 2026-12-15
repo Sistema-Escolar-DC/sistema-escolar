@@ -7,6 +7,7 @@ import { Sincronizador } from './sincronizacion.js';
 import { Sesion } from './sesion.js';
 import { renderLista } from './motor.js';
 import { $, $$, esc, toast, bus, icono, confirmar } from './util.js';
+import { pintarMenu, marcarActiva, montarTurno, montarBuscador, montarCampana, montarReloj } from './marco.js';
 import { Plantilla } from './plantilla.js';
 import { pintarInsignia, abrirNovedades } from './novedades.js';
 import './vistas.js';
@@ -42,7 +43,7 @@ const app = {
   async actualizarPerfil(cambios) { const p = { ...Sesion.perfil(), ...cambios }; Sesion.guardar(p); armarMarco(); },
   async cambiarClave(actual, nueva) { const r = await api('cuenta.cambiarClave', { actual, nueva }); Sesion.guardar(r); },
 };
-let limpieza = null;
+let limpieza = null, campana = null;
 
 // ---------------------------------------------------------------- acceso
 const ORDEN = ['Principal', 'Personal', 'Académico', 'Agenda', 'Análisis', 'Catálogos', 'Administración', 'Cuenta'];
@@ -171,6 +172,7 @@ function visible(it) {
   if (it.modulo) return Sesion.puede(it.modulo, 'leer');
   return !it.roles || it.roles.includes(Sesion.rol());
 }
+const rutaActual = () => { const r = location.hash.replace(/^#\/?/, '') || 'inicio'; return r.startsWith('m/') ? r : r.split('/')[0]; };
 
 function armarMarco() {
   const p = Sesion.perfil();
@@ -179,11 +181,10 @@ function armarMarco() {
   Plantilla.vigilar(Plantilla.tipada().seg_inactividad_min, cerrarPorInactividad);
   $('#sideName').textContent = p.config.escuela_nombre;
   const items = Plantilla.ordenar(itemsMenu().filter(visible));
-  $('#nav').innerHTML = ORDEN.map((sec) => {
-    const its = items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50));
-    return its.length ? `<div class="sec">${esc(sec)}</div>` + its.map((i) => `<button data-ruta="${i.ruta}">${icono(i.icono || 'etiqueta')}<span>${esc(i.titulo)}</span></button>`).join('') : '';
-  }).join('');
-  $$('#nav button').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });
+  const secciones = ORDEN.map((sec) => ({ nombre: sec === 'Principal' ? '' : sec, items: items.filter((i) => i.seccion === sec).sort((a, b) => (a.orden || 50) - (b.orden || 50)) })).filter((x) => x.items.length);
+  pintarMenu(secciones, rutaActual());
+  $$('#nav button[data-ruta]').forEach((b) => { b.onclick = () => { location.hash = '#/' + b.dataset.ruta; $('#side').classList.remove('open'); }; });
+  $('#gq').placeholder = (Sesion.puede('expedientes', 'leer') ? 'Buscar docente por nombre, NIP o DUI' : 'Buscar docente por nombre o NIP') + '  (Ctrl+K)';
   const ys = $('#yearSel');
   ys.innerHTML = p.anios.map((a) => `<option ${a === Sesion.anio() ? 'selected' : ''}>${a}</option>`).join('');
   ys.onchange = () => { Sesion.setAnio(Number(ys.value)); render(); sync.pedir(0); };
@@ -192,6 +193,7 @@ function armarMarco() {
   $('#uRole').textContent = p.usuario.rol;
   $('#sideFoot').textContent = 'Versión ' + document.querySelector('meta[name=app-version]').content;
   pintarEstado(sync.estado);
+  if (campana) campana.refrescar();
   sugerirAsistente(app);   // primera vez: ofrece el asistente de configuración al Director
   pintarInsignia();
 }
@@ -227,7 +229,7 @@ async function render() {
     if (v && (!v.roles || v.roles.includes(Sesion.rol())) && (!v.modulo || Sesion.puede(v.modulo, 'leer'))) { titulo = v.titulo; fn = () => v.render(cont, app, partes); }
   }
   $('#vTitle').textContent = titulo;
-  $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.ruta === (r.startsWith('m/') ? r : ruta)));
+  marcarActiva(r.startsWith('m/') ? r : ruta);
   if (!fn) { cont.innerHTML = '<div class="alert warn">No tiene acceso a esta sección o no existe.</div>'; return; }
   try { limpieza = (await fn()) || null; }
   catch (e) { console.error(e); cont.innerHTML = `<div class="alert bad">No se pudo mostrar esta pantalla: ${esc(e.message)}</div>`; }
@@ -244,6 +246,10 @@ async function arrancar() {
   bus.on('rechazos', (r) => toast(r.rechazos ? `${r.rechazos} cambio(s) no se guardaron. Vea Mi cuenta.` : `Se conservó el valor del servidor en ${r.conflictos} campo(s) que otra persona cambió antes. Vea Mi cuenta.`, 'err', 9000));
   $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
   $('#logoutBtn').onclick = salir;
+  montarTurno(); montarReloj();
+  campana = montarCampana(app);
+  montarBuscador(app, () => itemsMenu().filter(visible).map((i) => ({ ruta: i.ruta, titulo: i.titulo, seccion: i.seccion })));
+  bus.on('turno', () => render());
   $('#newBtn').onclick = abrirNovedades;
   $('#side').addEventListener('click', (e) => { if (e.target.closest('#nav button')) $('#side').classList.remove('open'); });
 

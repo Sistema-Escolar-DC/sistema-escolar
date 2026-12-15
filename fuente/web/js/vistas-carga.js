@@ -6,6 +6,7 @@ import { horasAsignadas, secNombre, reglasCarga } from './compartido/reglas-acad
 import { plazasDe, TURNOS } from './compartido/reglas-personal.js';
 import { cargarAcademico, matDe, docenteDeCarga } from './academico-datos.js';
 import { abrirFormulario } from './motor.js';
+import { Sesion } from './sesion.js';
 
 defMenu('Académico', [
   { ruta: 'carga', titulo: 'Carga académica', icono: 'libro', modulo: 'carga', orden: 20 },
@@ -16,7 +17,7 @@ defMenu('Académico', [
 ]);
 
 defView('carga', 'Carga académica', (cont, app) => {
-  let A = null, vivo = true, tab = 'secciones', turno = '', grado = '';
+  let A = null, vivo = true, tab = 'secciones', turno = Sesion.turno(), grado = '';
   const puedeEsc = app.puede('carga', 'escribir');
 
   const docentesDe = (t) => A.docentes.filter((d) => d.estado !== 'Inactivo' && plazasDe(A.plazas, d._id, true).some((p) => p.turno === t));

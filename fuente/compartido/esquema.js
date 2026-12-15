@@ -151,6 +151,9 @@ export const MODULOS = {
       { k: 'vence', et: 'Vence o termina', t: 'fecha' },
       { k: 'enlace', et: 'Enlace al archivo escaneado (https)', t: 'enlace' },
       { k: 'sin_archivo', et: 'Existe solo en papel', t: 'bool' },
+      { k: 'archivo_id', et: 'Archivo guardado en Drive (id)', t: 'texto', max: 80 },
+      { k: 'archivo_nombre', et: 'Nombre del archivo', t: 'texto', max: 120 },
+      { k: 'archivo_tam', et: 'Tamaño del archivo (bytes)', t: 'numero', min: 0 },
       { k: 'obs', et: 'Observaciones', t: 'textoLargo', max: 500 },
     ],
     permisos: { leer: ADM, escribir: ADM, eliminar: ADM },
@@ -436,6 +439,16 @@ export const MODULOS = {
       { k: 'sal', t: 'texto', max: 80 },
       { k: 'hash', t: 'texto', max: 120 },
       { k: 'version_sesion', t: 'numero' },
+    ],
+  },
+  calendar_enlaces: {
+    clave: 'calendar_enlaces', titulo: 'Enlaces con Google Calendar', ambito: 'g', soloServidor: true, permisos: {},
+    campos: [
+      { k: 'tipo', t: 'texto', req: true, max: 12 },
+      { k: 'ref', t: 'texto', req: true, max: 40 },
+      { k: 'anio', t: 'numero' },
+      { k: 'cal_id', t: 'texto', max: 200 },
+      { k: 'huella', t: 'texto', max: 20 },
     ],
   },
   bitacora: {

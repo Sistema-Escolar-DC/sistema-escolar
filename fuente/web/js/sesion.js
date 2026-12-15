@@ -35,6 +35,18 @@ export const Sesion = {
   },
   setAnio(a) { LS.set('se:anio', String(a)); },
 
+  // Turno con que se filtran las pantallas ('' = ambos). Es una preferencia de este equipo.
+  turno() { const t = LS.get('se:turno'); return t === 'Matutino' || t === 'Vespertino' ? t : ''; },
+  setTurno(t) { t ? LS.set('se:turno', t) : LS.del('se:turno'); },
+
+  // Secciones del menú lateral que el usuario dejó abiertas (null = nunca eligió).
+  menuAbierto() { try { const a = JSON.parse(LS.get('se:menu') || 'null'); return Array.isArray(a) ? a : null; } catch { return null; } },
+  setMenuAbierto(a) { LS.set('se:menu', JSON.stringify(a)); },
+
+  // Texto del buscador global para una pantalla que lo recoge al abrirse (se usa una sola vez).
+  setBusqueda(q) { mem.set('busqueda', q); },
+  tomarBusqueda() { const q = mem.get('busqueda') || ''; mem.delete('busqueda'); return q; },
+
   // Solo para mostrar u ocultar opciones: el servidor es quien decide de verdad.
   puede(clave, accion) {
     const m = MODULOS[clave];
